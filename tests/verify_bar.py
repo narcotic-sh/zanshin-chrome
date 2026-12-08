@@ -846,6 +846,43 @@ def check_motion(page):
     page.wait_for_timeout(400)
     assert drawn() == "0 0 3600 1"
 
+    # --- a bar that comes back to where it was left, as Zanshin's does: the whole recording for half a
+    # second, then 0.6 s of gliding there. It is on its way from the start, and nobody is told: they asked.
+    bar.leave()
+    bar.clear_events()
+    left = {"start": 0.5, "end": 0.75}
+    frames = frames_of(lambda: bar.js("view => bar.restoreZoom(view)", left), wait=400)
+    assert bar.window() == left and frames == [[0, 3600]], (bar.window(), frames)
+    page.wait_for_timeout(350)                        # 0.75 s in: under way
+    start, width = map(float, drawn().split(" ")[::2])
+    assert 0 < start < 1800 and 900 < width < 3600, drawn()
+    page.wait_for_timeout(600)
+    frames = bar.js("() => frames")
+    assert drawn() == "1800 0 900 1" and 16 <= len(frames) <= 60, (drawn(), len(frames))
+    starts, widths = [start for start, _ in frames], [width for _, width in frames]
+    assert starts == sorted(starts) and widths == sorted(widths, reverse=True), "one glide, in and along"
+    assert bar.events("zoom") == []
+    # It stays there for two seconds, wherever the playhead is, and follows it again after that.
+    bar.js("() => { bar.currentTime = 2690; }")      # nearly at the right edge
+    page.wait_for_timeout(600)
+    assert drawn() == "1800 0 900 1"
+    page.wait_for_timeout(1700)
+    bar.js("() => { bar.currentTime = 2690; }")
+    page.wait_for_timeout(500)
+    assert drawn() == "2600 0 900 1", drawn()
+    assert bar.events("zoom") == [{"start": 2600 / DURATION, "end": 3500 / DURATION}], bar.events("zoom")
+    # Moving the bar meanwhile calls it off: what the user does stays.
+    bar.js("() => bar.resetZoom()")
+    bar.move_to(900)
+    bar.js("view => bar.restoreZoom(view)", left)
+    page.wait_for_timeout(200)                        # while it still shows the whole recording
+    page.mouse.wheel(0, -100)                         # 270 s .. 2790 s, from what is on screen
+    page.wait_for_timeout(1300)
+    assert drawn() == "270 0 2520 1", drawn()
+    near(bar.events("zoom")[-1]["start"], 0.075); near(bar.events("zoom")[-1]["end"], 0.775)
+    page.mouse.wheel(0, 100000)
+    bar.js("() => { bar.currentTime = 1800; }")
+
     # --- with reduced motion the bar is where it was asked to be even then ---------------------------
     page.emulate_media(reduced_motion="reduce")
     bar.move_to(900)
@@ -854,6 +891,9 @@ def check_motion(page):
     assert drawn() == f"{1000 - 252} 0 2520 1", drawn()
     page.mouse.wheel(0, 100000)
     assert drawn() == "0 0 3600 1"
+    bar.js("view => bar.restoreZoom(view)", left)
+    assert drawn() == "1800 0 900 1" and bar.window() == left, drawn()
+    page.mouse.wheel(0, 100000)
     page.emulate_media(reduced_motion="no-preference")
     bar.js("() => bar.removeAttribute('variant')")
 
@@ -1254,6 +1294,25 @@ def check_page_script(page):
     assert js(opened) and js(shown)
     panel.get_by_role("button", name="Speeds").click()   # on again, to be found on coming back
 
+    # --- the part of the recording the bar shows is kept with the video; a bar that comes up again shows
+    # the whole recording and then glides back to it, as Zanshin's does ---
+    view_box = "() => bar.shadowRoot.querySelector('.segments').getAttribute('viewBox')"
+    button.click(button="right")                     # the panel out of the way
+    bar.move_to(1800)
+    page.mouse.wheel(0, -200)                        # 1080 s .. 2520 s
+    kept = js("() => bar.zoomWindow")
+    near(kept["start"], 0.3); near(kept["end"], 0.7)
+    page.wait_for_timeout(500)                       # kept a moment after, as the other choices are
+    assert calls("saveState")[-1][1]["zoom"] == kept, calls("saveState")[-1]
+    page.mouse.move(300, 200)
+    button.click()
+    settle()
+    button.click()
+    assert js("() => bar.zoomWindow") == kept and js(view_box) == "0 0 3600 1", js(view_box)
+    page.wait_for_timeout(1300)
+    assert js(view_box) == "1080 0 1440 1", js(view_box)
+    button.click()
+
     page.wait_for_timeout(500)
 
     # --- leaving and coming back -------------------------------------------
@@ -1282,6 +1341,10 @@ def check_page_script(page):
     assert js("() => seeks") == [3000], "and the next-speaker button passes B over"
     button.click(button="right")
     assert js(shown) and js(opened) and js(undrawn) == [COLORS["B"]], "shown, the bar is as it was left"
+    # It goes back to the part of the recording it was left showing, though the playhead is elsewhere.
+    assert js("() => bar.zoomWindow") == kept and js(view_box) == "0 0 3600 1", js(view_box)
+    page.wait_for_timeout(1300)
+    assert js(view_box) == "1080 0 1440 1", js(view_box)
     panel.get_by_role("button", name="Speeds").click()
     assert js("() => rate") == 1.25, "the player's own speed back"
     panel.get_by_role("button", name="Speeds").click()
@@ -1384,7 +1447,8 @@ def main():
     print("the player's own look is thin, in pieces at chapters and taller under the pointer,")
     print("zooming, panning and dragging show at once and only the bar's own moves glide,")
     print("and the built page script identifies, shows the bar and the app's panel, steers playback, goes on to the")
-    print("next speaker, keeps what was set up with the bar hidden and from the moment a page opens, removes and")
+    print("next speaker, keeps what was set up with the bar hidden and from the moment a page opens, glides back")
+    print("to the part of the recording the bar was left showing, removes and")
     print("has the chapters of a video come to from another,")
     print("on a stand-in player under Trusted Types.")
 

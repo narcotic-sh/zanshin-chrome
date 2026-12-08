@@ -92,7 +92,16 @@ export function cleanState(state) {
     // null until the user first unchecks a speaker: then the default applies.
     autoSkip: typeof state?.autoSkip === 'boolean' ? state.autoSkip : null,
     colorSet: Number.isInteger(state?.colorSet) && state.colorSet >= 0 && state.colorSet < 64 ? state.colorSet : 0,
+    // The part of the recording the segments bar was left showing, as fractions; null for all of it.
+    zoom: cleanZoom(state?.zoom),
   };
+}
+
+function cleanZoom(zoom) {
+  const start = zoom?.start;
+  const end = zoom?.end;
+  const within = Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end <= 1 && start < end;
+  return within && end - start < 1 ? { start, end } : null;
 }
 
 export function cleanPrefs(prefs) {

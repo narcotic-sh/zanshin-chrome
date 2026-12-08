@@ -18,7 +18,7 @@
   document.querySelector('#stage').append(bar);
   window.bar = bar;
   window.events = [];
-  for (const type of ['seek', 'hover', 'interaction']) {
+  for (const type of ['seek', 'hover', 'interaction', 'zoom']) {
     bar.addEventListener(type, event => window.events.push({ type, detail: event.detail }));
   }
 </script>

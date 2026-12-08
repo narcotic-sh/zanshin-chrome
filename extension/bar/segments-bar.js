@@ -8,6 +8,8 @@
 //   bar.thumbnails = time => ({ url, width, height, x?, y?, sheetWidth?, sheetHeight? })
 //   bar.thumbnailSize = { width, height }             the box a preview picture is fitted into
 //   bar.colors = { speaker: '#rrggbb' }               recolours without touching the zoom
+//   bar.restoreZoom({ start, end })                   back to where the bar was left, as fractions: the
+//                                                     whole recording, and after a moment a glide there
 //
 //   <zanshin-segments-bar variant="youtube">          the looks for a video player's own controls.
 //   <zanshin-segments-bar variant="metal">            youtube: the player's own thin progress bar, in
@@ -23,6 +25,7 @@
 //                                             under it if the segment began before that; right-click: that exact time
 //   'hover'       detail { time, speaker }    pointer over the bar (speaker is null between segments); detail null on leave
 //   'interaction'                             the user zoomed or panned
+//   'zoom'        detail { start, end }       the part of the recording shown changed, by the user or by itself
 //
 // Wheel zooms around the pointer and pans sideways; dragging pans; W/S zoom,
 // A/D pan, V brings the playhead back into view, G seeks to the start of the
@@ -30,7 +33,7 @@
 // the bar: the page does not also receive them.
 //
 // Zooming and panning show at once, as in Zanshin; only a bar that moves by
-// itself, to keep the playhead in view, glides there.
+// itself glides: to keep the playhead in view, or back to where it was left.
 //
 // The element builds its DOM node by node: YouTube enforces Trusted Types, so
 // innerHTML is not available in the page world.
@@ -62,6 +65,9 @@ const THUMBNAIL_BOX = { width: 160, height: 120 };
 const TOOLTIP_MARGIN = 4;        // the tooltip may stick out this far past either end of the bar
 
 const SLIDE_MS = 300;            // a bar that moves by itself to keep the playhead in view takes this long
+const RESTORE_WAIT_MS = 500;     // a bar that comes back shows the whole recording this long,
+const RESTORE_MS = 600;          // takes this long to where it was left,
+const RESTORE_REST_MS = 2000;    // and stays there this long before it goes after the playhead again
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matches: false };
 
 // The YouTube look: the player's own progress bar, half as thick again at rest
@@ -250,7 +256,7 @@ export class SegmentsBar extends HTMLElement {
   #time = 0;
   #view = FULL_WINDOW;        // the window the bar shows, or is gliding to
   #shown = FULL_WINDOW;       // the window drawn
-  #slide = null;              // { from, at } while the bar glides: where it set out from, and when
+  #slide = null;              // { from, at, wait, length } while the bar glides: where it set out from, and when
   #motionFrame = 0;
 
   // Interaction.
@@ -406,6 +412,7 @@ export class SegmentsBar extends HTMLElement {
     this.#time = 0;
     this.#inView = false;
     this.#armed = true;
+    this.#movedAt = -Infinity;
     cancelAnimationFrame(this.#motionFrame);
     this.#motionFrame = 0;
     this.#render();
@@ -486,6 +493,30 @@ export class SegmentsBar extends HTMLElement {
   /** Back to the whole recording, at once. */
   resetZoom() {
     this.#jump(FULL_WINDOW);
+  }
+
+  /**
+   * Come back to `view` ({ start, end } as fractions), where the bar was left,
+   * as Zanshin's does: the whole recording first, and after a moment a glide
+   * there. Moving the bar meanwhile calls it off. The bar is on its way from
+   * the start, so `zoomWindow` is `view` at once.
+   */
+  restoreZoom(view) {
+    if (!this.#duration || !Number.isFinite(view?.start) || !Number.isFinite(view?.end)) return;
+    const target = place(view.end - view.start, view.start, 0);
+    cancelAnimationFrame(this.#motionFrame);
+    this.#motionFrame = 0;
+    this.#slide = null;
+    this.#view = target;
+    this.#shown = isFull(target) || REDUCED.matches ? target : FULL_WINDOW;
+    if (this.#shown !== target) {
+      this.#slide = { from: FULL_WINDOW, at: 0, wait: RESTORE_WAIT_MS, length: RESTORE_MS };
+      this.#motionFrame = requestAnimationFrame(this.#stepSlide);
+      // The bar stays where it was left for a while, wherever the playhead is.
+      this.#movedAt = performance.now() + RESTORE_WAIT_MS + RESTORE_MS + RESTORE_REST_MS - FOLLOW_PAUSE_MS;
+      this.#inView = false;
+    }
+    this.#draw();
   }
 
   /*
@@ -1118,9 +1149,11 @@ export class SegmentsBar extends HTMLElement {
     cancelAnimationFrame(this.#motionFrame);
     this.#motionFrame = 0;
     this.#slide = null;
+    const moved = !sameWindow(view, this.#view);
     this.#view = view;
     this.#shown = view;
     this.#draw();
+    if (moved) this.#emit('zoom', view);
   }
 
   /** Glide to `view`, as Zanshin does: 0.3 s, easing in and out. */
@@ -1131,8 +1164,9 @@ export class SegmentsBar extends HTMLElement {
       return;
     }
     this.#view = view;
-    this.#slide = { from: this.#shown, at: 0 };
+    this.#slide = { from: this.#shown, at: 0, wait: 0, length: SLIDE_MS };
     if (!this.#motionFrame) this.#motionFrame = requestAnimationFrame(this.#stepSlide);
+    this.#emit('zoom', view);
   }
 
   #stepSlide = now => {
@@ -1140,7 +1174,11 @@ export class SegmentsBar extends HTMLElement {
     const slide = this.#slide;
     if (!slide) return;
     slide.at ||= now;           // a glide starts with the first frame it is drawn in
-    const share = Math.min(1, (now - slide.at) / SLIDE_MS);
+    const share = Math.min(1, (now - slide.at - slide.wait) / slide.length);
+    if (share <= 0) {           // not under way yet
+      this.#motionFrame = requestAnimationFrame(this.#stepSlide);
+      return;
+    }
     const eased = share < 0.5 ? 4 * share ** 3 : 1 - (-2 * share + 2) ** 3 / 2;
     const between = (from, to) => from + (to - from) * eased;
     if (share >= 1) {

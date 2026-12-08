@@ -16,7 +16,9 @@
 // app's own, on the player above the button, and closes it again. What it
 // sets up for a video (unchecked speakers skipped, silences skipped, speeds
 // per speaker) is kept with the video and holds whether the bar shows or not,
-// from the moment the page opens.
+// from the moment the page opens. The colours and the part of the recording
+// the bar was left showing are kept with it too: a bar that comes up again
+// glides back to that part, as Zanshin's does.
 import { LANE_INSET_PX, defineSegmentsBar } from './bar/segments-bar.js';
 import * as bridge from './page/bridge.js';
 import { createPlayerButton } from './page/button.js';
@@ -77,7 +79,9 @@ import {
 
   const PREVIEW_BOX = { width: 240, height: 135 };
   const SAVE_DELAY_MS = 400;
-  const freshState = () => ({ hidden: [], speeds: {}, speedsOn: false, skipSilences: false, autoSkip: null, colorSet: 0 });
+  const freshState = () => ({
+    hidden: [], speeds: {}, speedsOn: false, skipSilences: false, autoSkip: null, colorSet: 0, zoom: null,
+  });
 
   /*
    * =========================================================
@@ -365,9 +369,12 @@ import {
    * panel has it either way.
    */
   function show(on, panels) {
+    const was = barOn;
     barOn = Boolean(on) && Boolean(session?.result);
     panelOpen = barOn && Boolean(panels);
     panel.open = panelOpen && !adShowing();
+    // A bar that comes up again goes back to the part of the recording it was left showing.
+    if (barOn && !was && session.state.zoom) bar.restoreZoom(session.state.zoom);
     showBar(barWanted());
     placePanel();
     render();
@@ -426,12 +433,16 @@ import {
 
   function changed() {
     if (!session?.result) return;
-    session.dirty = true;
     session.skip = null; // the choices the skipping works from have changed
-    clearTimeout(saveTimer);
-    const mine = session;
-    saveTimer = setTimeout(() => saveNow(mine), SAVE_DELAY_MS);
+    keep(session);
     render();
+  }
+
+  /** Save what was chosen for the video, a moment from now. */
+  function keep(mine) {
+    mine.dirty = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => saveNow(mine), SAVE_DELAY_MS);
   }
 
   function saveNow(mine) {
@@ -620,6 +631,12 @@ import {
   }
 
   bar.addEventListener('seek', ({ detail }) => seek(detail.time));
+  // The part of the recording the bar shows is kept with the video, however it came to show it.
+  bar.addEventListener('zoom', ({ detail }) => {
+    if (!session?.result) return;
+    session.state.zoom = detail.end - detail.start < 1 ? { start: detail.start, end: detail.end } : null;
+    keep(session);
+  });
   // Zooming and panning by key must be seen to be believed.
   bar.addEventListener('interaction', keepControls);
   bar.addEventListener('hover', ({ detail }) => {

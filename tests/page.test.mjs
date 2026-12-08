@@ -65,15 +65,22 @@ test('keys are built only from video IDs', () => {
 
 test('cleanState keeps only well-formed choices', () => {
   assert.deepEqual(cleanState(undefined), {
-    hidden: [], speeds: {}, speedsOn: false, skipSilences: false, autoSkip: null, colorSet: 0,
+    hidden: [], speeds: {}, speedsOn: false, skipSilences: false, autoSkip: null, colorSet: 0, zoom: null,
   });
   assert.deepEqual(cleanState({
     hidden: ['SPEAKER_02', 7, 'x'.repeat(65)],
     speeds: { SPEAKER_01: 1.5, SPEAKER_02: 1, SPEAKER_03: 3, ['y'.repeat(65)]: 2 },
     speedsOn: 'yes', skipSilences: true, autoSkip: false, colorSet: 3, extra: 'dropped',
+    zoom: { start: 0.25, end: 0.5, other: 1 },
   }), {
     hidden: ['SPEAKER_02'], speeds: { SPEAKER_01: 1.5 }, speedsOn: false, skipSilences: true, autoSkip: false, colorSet: 3,
+    zoom: { start: 0.25, end: 0.5 },
   });
+  // The part of the recording the bar was left showing: inside the recording, and not all of it.
+  for (const zoom of [{ start: 0, end: 1 }, { start: 0.5, end: 0.25 }, { start: -0.1, end: 0.5 }, { start: 0.5, end: 1.1 },
+    { start: '0.2', end: 0.5 }, { start: 0.2 }, [0.2, 0.5], 'all']) {
+    assert.equal(cleanState({ zoom }).zoom, null, JSON.stringify(zoom));
+  }
   assert.equal(cleanState({ colorSet: -1 }).colorSet, 0);
   assert.equal(cleanState({ colorSet: 1.5 }).colorSet, 0);
   assert.equal(cleanState({ hidden: 'SPEAKER_01' }).hidden.length, 0);
