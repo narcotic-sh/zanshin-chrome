@@ -256,7 +256,7 @@ export class SegmentsBar extends HTMLElement {
   // Interaction.
   #pointer = null;            // { at, x, y } while the pointer is over the track; `at` is how far along the bar
   #hover = null;              // { time, speaker } last reported
-  #drag = null;               // { id, x, view, moved }
+  #drag = null;               // { id, x, moved }, and once it moved what it holds: { span, anchor, along }
   #justDragged = false;
   #suppressClick = false;
   #keys = new Set();
@@ -593,13 +593,17 @@ export class SegmentsBar extends HTMLElement {
    * A gap opens as it comes in at an end of the bar, so that nothing jumps.
    */
   #layout() {
-    const shown = this.#shown;
+    const memo = this.#memo;
+    if (memo && memo.shown === this.#shown && memo.width === this.#laneWidth && memo.cuts === this.#cuts &&
+      memo.look === this.#look) return memo;
+    return (this.#memo = this.#layoutOf(this.#shown));
+  }
+
+  /** The same for any window: where things would be if the bar showed `shown`. */
+  #layoutOf(shown) {
     const width = this.#laneWidth;
     const cuts = this.#cuts;
     const look = this.#look;
-    const memo = this.#memo;
-    if (memo && memo.shown === shown && memo.width === width && memo.cuts === cuts && memo.look === look) return memo;
-
     const duration = this.#duration;
     const even = seconds => locate(shown, seconds / duration);
     let layout = { scale: 1, place: even, ratioOf: along => along };
@@ -636,8 +640,39 @@ export class SegmentsBar extends HTMLElement {
         },
       };
     }
-    this.#memo = Object.assign(layout, { shown, width, cuts, look });
-    return layout;
+    return Object.assign(layout, { shown, width, cuts, look });
+  }
+
+  /**
+   * The window `width` wide, as a share of the recording, that has `anchor`
+   * (a position in the recording) `along` of the way across the bar, or as near
+   * to that as the ends of the recording allow.
+   *
+   * Where time runs evenly that takes one step. In the YouTube look the gaps
+   * in sight have room of their own and come and go with the window, so the
+   * window is closed in on: moving it one way only ever moves the anchor the
+   * same way.
+   */
+  #holding(width, anchor, along) {
+    const seconds = anchor * this.#duration;
+    const windowAt = ratio => place(width, anchor, ratio);
+    // How far past `along` the anchor is in the window that has it `ratio` of the way across in time.
+    const past = ratio => this.#layoutOf(windowAt(ratio)).place(seconds) - along;
+    // Fine enough that many small steps of a zoom do not add up to anything seen.
+    const fine = 1e-4 / (this.#laneWidth || 1);       // a ten-thousandth of a pixel
+    const off = past(along);
+    if (!(Math.abs(off) > fine)) return windowAt(along);
+    // The recording has at least half of the bar, so the anchor moves at least half as far as the window.
+    let low = off > 0 ? along - 2 * off - fine : along;
+    let high = off > 0 ? along : along - 2 * off + fine;
+    for (let step = 0; step < 40 && !sameWindow(windowAt(low), windowAt(high)); step += 1) {
+      const middle = (low + high) / 2;
+      const miss = past(middle);
+      if (Math.abs(miss) <= fine) return windowAt(middle);
+      if (miss > 0) high = middle;
+      else low = middle;
+    }
+    return windowAt((low + high) / 2);
   }
 
   /**
@@ -822,9 +857,7 @@ export class SegmentsBar extends HTMLElement {
    */
 
   #trackPointer(event) {
-    const { left, width } = this.#segments.getBoundingClientRect();
-    const at = width > 0 ? Math.min(1, Math.max(0, (event.clientX - left) / width)) : 0;
-    this.#pointer = { at, x: event.clientX, y: event.clientY };
+    this.#pointer = { at: this.#alongAt(event.clientX), x: event.clientX, y: event.clientY };
     this.#updateHover();
   }
 
@@ -944,13 +977,16 @@ export class SegmentsBar extends HTMLElement {
       this.#zoomingOut = dy > 0;
       // One event never zooms in further than five times, however fast the wheel.
       const factor = Math.max(0.2, 1 + dy * WHEEL_ZOOM);
-      this.#moveView(this.#zoomed(this.#shown, factor, this.#ratioAt(event.clientX)));
+      this.#moveView(this.#zoomed(this.#shown, factor, this.#alongAt(event.clientX)));
     }
   };
 
-  /** `view` zoomed by `factor` (below 1 zooms in) around the point `ratio` of the way across the bar. */
-  #zoomed(view, factor, ratio = this.#anchorRatio()) {
-    return place(span(view) * factor, positionAt(view, ratio), ratio);
+  /** `view` zoomed by `factor` (below 1 zooms in): what is `along` of the way across the bar stays there. */
+  #zoomed(view, factor, along = this.#anchorAlong()) {
+    const layout = this.#layoutOf(view);
+    const anchor = positionAt(view, layout.ratioOf(along));
+    // In a gap between chapters, what stays is where they meet.
+    return this.#holding(span(view) * factor, anchor, layout.place(anchor * this.#duration));
   }
 
   #onPointerDown = event => {
@@ -958,19 +994,22 @@ export class SegmentsBar extends HTMLElement {
     if (event.button !== 0 || !this.#duration) return;
     event.preventDefault(); // no text selection while dragging
     this.#track.setPointerCapture(event.pointerId);
-    this.#drag = { id: event.pointerId, x: event.clientX, view: this.#view, moved: false };
+    this.#drag = { id: event.pointerId, x: event.clientX, moved: false };
   };
 
-  /** Dragging holds the bar itself: it moves as far as the pointer does, and stops at an end of the recording. */
+  /** Dragging holds the bar itself: what was under the pointer stays under it, up to an end of the recording. */
   #dragTo(drag, dx) {
     if (!drag.moved) {
       drag.moved = true;
-      drag.view = this.#shown;   // take hold of the bar where it is, even in mid-glide
+      // Take hold of the bar where it is, even in mid-glide.
+      const view = this.#shown;
+      const layout = this.#layout();
+      drag.span = span(view);
+      drag.anchor = positionAt(view, layout.ratioOf(this.#alongAt(drag.x)));
+      drag.along = layout.place(drag.anchor * this.#duration);
     }
-    const from = drag.view;
-    // The recording has `scale` of the bar's width.
-    const width = (this.#segments.getBoundingClientRect().width || 1) * this.#layout().scale;
-    this.#moveView(pan(from, -(dx / width) * span(from)));
+    const width = this.#segments.getBoundingClientRect().width || 1;
+    this.#moveView(this.#holding(drag.span, drag.anchor, drag.along + dx / width));
   }
 
   #onPointerMove = event => {
@@ -1060,9 +1099,9 @@ export class SegmentsBar extends HTMLElement {
   };
 
   /** Keys zoom around the pointer, else the playhead if it is in view, else the middle. */
-  #anchorRatio() {
-    if (this.#pointer) return this.#pointerRatio();
-    const across = locate(this.#shown, this.#time / this.#duration);
+  #anchorAlong() {
+    if (this.#pointer) return this.#pointer.at;
+    const across = this.#layout().place(this.#time);
     return across >= 0 && across <= 1 ? across : 0.5;
   }
 
@@ -1165,14 +1204,19 @@ export class SegmentsBar extends HTMLElement {
    * =========================================================
    */
 
+  /** How far along the bar a viewport x is, from 0 to 1. */
+  #alongAt(clientX) {
+    const { left, width } = this.#segments.getBoundingClientRect();
+    return width > 0 ? Math.min(1, Math.max(0, (clientX - left) / width)) : 0;
+  }
+
   /**
    * How far across the window shown the time at a viewport x is, from 0 to 1.
-   * That is how far across the bar the x is, except in the YouTube look, where
+   * That is how far along the bar the x is, except in the YouTube look, where
    * chapter gaps take up room between the times.
    */
   #ratioAt(clientX) {
-    const { left, width } = this.#segments.getBoundingClientRect();
-    return width > 0 ? this.#layout().ratioOf(Math.min(1, Math.max(0, (clientX - left) / width))) : 0;
+    return this.#layout().ratioOf(this.#alongAt(clientX));
   }
 
   /** The same for the pointer where it rests, worked out afresh: the bar may have moved under it. */

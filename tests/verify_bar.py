@@ -673,17 +673,49 @@ def check_youtube_look(page):
     # --- zoomed: the gaps go with the recording, and both ends in sight are round -------------------
     page.mouse.move(lane["left"] + room * 0.5 + 4, bar.y())       # on 30:00
     bar.frames()
-    page.mouse.wheel(0, -100)                        # 540 s .. 3060 s, around what is under the pointer
-    near(bar.window()["start"], 0.15); near(bar.window()["end"], 0.85)
-    cut = (width - 4) * (1500 - 540) / 2520          # one gap in sight now
+    page.mouse.wheel(0, -100)                        # 0.7 of the recording, with 30:00 still under the pointer
+    # One gap in sight now, before the pointer: 30:00 is half the bar along, the gap and the rest before it.
+    start = 0.5 - 0.7 * (width / 2 - 4) / (width - 4)
+    near(bar.window()["start"], start, 1e-5); near(bar.window()["end"], start + 0.7, 1e-5)
+    cut = (width - 4) * (1500 - start * DURATION) / 2520
     shape([(0, cut, close, 1), (cut + 4, width, raised, 1)])
     box = bar.js("() => bar.shadowRoot.querySelector('.segments').getAttribute('viewBox').split(' ').map(Number)")
-    near(box[0], 540); near(box[2], 2520 * width / (width - 4), 1e-3)
+    near(box[0], start * DURATION, 0.05); near(box[2], 2520 * width / (width - 4), 1e-3)
     shades = bar.js("() => ['.more.before', '.more.after'].map(part => getComputedStyle(bar.shadowRoot.querySelector(part)).opacity)")
     assert shades == ["1", "1"], "an end is shaded while more of the recording lies beyond it"
     bar.click(2700)
     assert bar.events("seek")[-1] == {"time": 2400}
     page.mouse.wheel(0, 100000)
+    bar.leave()
+    pieces_are(rest, rest, rest)
+
+    # --- zooming and dragging hold what is under the pointer, whichever gaps come and go --------------
+    bar.js("c => { bar.chapters = c; }", [{"title": f"Part {part + 1}", "start": part * 300} for part in range(12)])
+    # Where a time is drawn: through the transform of the stretch of the recording it is in.
+    drawn = """seconds => { const groups = bar.shadowRoot.querySelectorAll('.segments > g');
+        return new DOMPoint(seconds, 0).matrixTransform(groups[Math.floor(seconds / 300)].getScreenCTM()).x; }"""
+    x = round(bar.js(drawn, 1730))                   # a whole pixel, in the sixth of twelve chapters
+    held = bar.js("""x => new DOMPoint(x, 0).matrixTransform(
+        bar.shadowRoot.querySelectorAll('.segments > g')[5].getScreenCTM().inverse()).x""", x)
+    page.mouse.move(x, bar.y())
+    bar.frames()
+    def holds(to=None):
+        bar.frames()
+        near(bar.js(drawn, held), x if to is None else to, 0.05)
+    for step in [-7] * 12 + [-40] * 40 + [9] * 12 + [55] * 30:     # slowly and fast, in to the limit and out again
+        page.mouse.wheel(0, step)
+        holds()
+    near(bar.window()["start"], 0); near(bar.window()["end"], 1)
+    page.mouse.wheel(0, -400)                        # a third of the recording
+    holds()
+    page.mouse.down()
+    for moved in (-40, -150, -310, -120, 90):        # gaps leave at one end and come in at the other
+        page.mouse.move(x + moved, bar.y(), steps=3)
+        holds(x + moved)
+    page.mouse.up()
+    page.mouse.move(x, bar.y())
+    page.mouse.wheel(0, 100000)
+    bar.js("c => { bar.chapters = c; }", CHAPTERS)
     bar.leave()
     pieces_are(rest, rest, rest)
 
