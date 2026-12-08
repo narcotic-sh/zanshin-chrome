@@ -599,6 +599,27 @@ def check_youtube_look(page):
         g.transform.baseVal.numberOfItems ? g.transform.baseVal.consolidate().matrix.e : 0)""")
     assert len(shifts) == 3 and shifts[0] == 0, shifts          # each chapter's segments, moved along by the gaps before
     near(shifts[1], 4 * DURATION / room, 1e-3); near(shifts[2], 8 * DURATION / room, 1e-3)
+    # The segments keep to their pieces when the bar's width changes, and on a bar drawn while out of
+    # sight, where it has no width: both are drawn again for the width the bar turns out to have.
+    def drawn_for(wide, share=1, gaps=2):
+        box, second = bar.js("""() => [bar.shadowRoot.querySelector('.segments').getAttribute('viewBox').split(' ').map(Number),
+            bar.shadowRoot.querySelectorAll('.segments > g')[1].transform.baseVal.consolidate().matrix.e]""")
+        across = share * DURATION * wide / (wide - 4 * gaps)
+        near(box[2], across, 1e-3); near(second, 4 * across / wide, 1e-3)
+    bar.js("() => { document.querySelector('#stage').style.width = '600px'; }")
+    bar.frames()
+    narrow = bar.box()["width"]
+    assert narrow < width - 200, narrow
+    drawn_for(narrow)
+    bar.js("() => { bar.hidden = true; }")
+    bar.frames()
+    bar.js("() => { bar.restoreZoom({ start: 0.25, end: 0.75 }); bar.hidden = false; }")     # there at once: motion is reduced here
+    bar.frames()
+    assert bar.window() == {"start": 0.25, "end": 0.75}, bar.window()
+    drawn_for(narrow, share=0.5, gaps=1)                        # 15:00 to 45:00, with the gap at 25:00 in it
+    bar.js("() => { bar.resetZoom(); document.querySelector('#stage').style.width = ''; }")
+    bar.frames()
+    drawn_for(width)
     bar.move_to(1800)
     pieces_are(close, raised, close)
     bar.move_to(300)

@@ -605,8 +605,8 @@ export class SegmentsBar extends HTMLElement {
     const width = this.#lane.getBoundingClientRect().width;
     if (width === this.#laneWidth) return;
     this.#laneWidth = width;
-    this.#placeMarks();
-    this.#placePlayhead();
+    // Not only the marks: in the YouTube look the gaps take their share of the width from the recording.
+    this.#draw();
   }
 
   /**
