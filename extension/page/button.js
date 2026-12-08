@@ -5,8 +5,8 @@
 //   idle      the icon; a click starts identifying speakers
 //   working   a progress ring with the percentage in it; hovering turns the
 //             number into a stop mark, and a click cancels
-//   ready     the icon; a click shows or hides the speakers on the player,
-//             a right-click the speakers panel above the button
+//   ready     the icon; a click shows or hides the segments bar, a
+//             right-click the speakers panel above the button
 //   error     the icon with a dot; a click tries again
 //
 // To its left, once the speakers are known, the next-speaker button: a click

@@ -1213,29 +1213,29 @@ def check_page_script(page):
     bar.frames()
     assert js("() => rate") == 2
 
-    # --- the button switches the speakers off, for the player as it comes, and on again ---
+    # --- the button hides the bar, for the player's own, and brings it back ---
     button.click()
     settle()
-    assert not js(opened), "and the panel goes with them"
+    assert not js(opened), "and the panel goes with it"
     assert not js(shown) and js("() => bar.hidden") and js(opacity, ".ytp-progress-bar") == "1", "the player's own bar is back"
     assert button.get_attribute("aria-pressed") == "false" and button.get_attribute("aria-label") == f"Show speakers. {HINT}"
-    assert js(raise_of) == "" and js("() => rate") == 1.25, "and its tooltips and its speed"
+    assert js(raise_of) == "", "and its tooltips are where they were"
     page.keyboard.press("w")
     assert js("() => bar.zoomWindow") == {"start": 0, "end": 1}, "a bar that is not shown takes no keys"
-    # Nothing is skipped or sped up while they are off; the next-speaker button still works, and passes nobody over.
-    js("() => { seeks.length = 0; video.currentTime = 2500; }")
+    # What the panel set up holds with the bar hidden: unchecked speakers are skipped, each speaker has
+    # their speed, a seek lands past what is skipped, and the next-speaker button passes it over.
+    assert js("() => rate") == 2, "C is still speaking, at their speed"
+    js("() => { seeks.length = 0; video.currentTime = 605; }")
     bar.frames(); bar.frames()
-    assert js("() => seeks") == [] and js("() => rate") == 1.25
-    js("() => { video.currentTime = 2000; }")
+    assert js("() => seeks") == [630] and js("() => rate") == 1, "B is skipped, and A has no speed of their own"
+    js("() => { playing = false; seeks.length = 0; video.currentTime = 2000; }")
     onward.click()
-    assert js("() => seeks") == [2400], "on to B, unchecked or not"
+    assert js("() => seeks") == [3000], "on past B, who is unchecked"
     button.click()
     settle()
     assert not js(opened) and js(shown) and not js("() => bar.hidden") and js(opacity, ".ytp-progress-bar") == "0"
     assert button.get_attribute("aria-pressed") == "true" and button.get_attribute("aria-label") == f"Hide speakers. {HINT}"
-    bar.frames()
-    assert js("() => seeks") == [2400, 3000], "switched on again, B is skipped as before"
-    js("() => { playing = false; }")
+    assert js(undrawn) == [COLORS["B"]], "and the bar is as it was left"
     button.click(button="right")
     assert js(opened)
     panel.get_by_role("button", name="Speeds").click()
@@ -1252,6 +1252,7 @@ def check_page_script(page):
     assert not js(opened) and not js(shown)
     button.click(button="right")
     assert js(opened) and js(shown)
+    panel.get_by_role("button", name="Speeds").click()   # on again, to be found on coming back
 
     page.wait_for_timeout(500)
 
@@ -1260,21 +1261,30 @@ def check_page_script(page):
     js(go, "/watch?v=another0001")
     page.wait_for_function("() => document.querySelector('.zanshin-button[data-state]').dataset.state === 'idle'")
     assert not js(shown) and panel.count() == 0 and button.get_attribute("data-video") == "another0001"
+    js("() => { playing = false; seeks.length = 0; rate = 1.25; video.currentTime = 2500; }")   # paused in B's turn
     js(go, f"/watch?v={VIDEO_ID}")
     page.wait_for_function("() => document.querySelector('.zanshin-button[data-state]').dataset.state === 'ready'")
     assert js("() => requests") == 1, "a video that was done is not done again"
-    # It comes back switched off, however it was left: the player as it comes, and the two buttons.
+    # It comes back with the bar hidden, however it was left, and with what was set up for it in force
+    # from the start: B, unchecked before, is skipped at once, and C has their speed.
     settle()
     assert not js(shown) and not js(opened) and js(opacity, ".ytp-progress-bar") == "1"
     assert button.get_attribute("aria-pressed") == "false" and onward.is_visible()
-    js("() => { seeks.length = 0; video.currentTime = 2500; playing = true; }")
+    assert js("() => seeks") == [3000], js("() => seeks")
+    js("() => { seeks.length = 0; video.currentTime = 605; playing = true; }")
     bar.frames(); bar.frames()
-    assert js("() => seeks") == [], "and nothing is skipped"
-    js("() => { playing = false; video.currentTime = 2000; }")
+    assert js("() => seeks") == [630]
+    js("() => { video.currentTime = 1205; }")
+    bar.frames()
+    assert js("() => rate") == 2
+    js("() => { playing = false; seeks.length = 0; video.currentTime = 2000; }")
     onward.click()
-    assert js("() => seeks") == [2400]
+    assert js("() => seeks") == [3000], "and the next-speaker button passes B over"
     button.click(button="right")
-    assert js(shown) and js(opened) and js(undrawn) == [COLORS["B"]], "switched on, it is as it was left"
+    assert js(shown) and js(opened) and js(undrawn) == [COLORS["B"]], "shown, the bar is as it was left"
+    panel.get_by_role("button", name="Speeds").click()
+    assert js("() => rate") == 1.25, "the player's own speed back"
+    panel.get_by_role("button", name="Speeds").click()
     assert rows.nth(2).locator(".speed-dropdown").input_value() == "2"
     assert js("() => bar.getAttribute('variant')") == "metal", "and so does the bar's look"
     menu("Use the YouTube bar")
@@ -1374,7 +1384,8 @@ def main():
     print("the player's own look is thin, in pieces at chapters and taller under the pointer,")
     print("zooming, panning and dragging show at once and only the bar's own moves glide,")
     print("and the built page script identifies, shows the bar and the app's panel, steers playback, goes on to the")
-    print("next speaker, starts switched off, removes and has the chapters of a video come to from another,")
+    print("next speaker, keeps what was set up with the bar hidden and from the moment a page opens, removes and")
+    print("has the chapters of a video come to from another,")
     print("on a stand-in player under Trusted Types.")
 
 

@@ -6,16 +6,17 @@
 // was done once is ready every time it is opened again.
 //
 // A video with a result has a second button, which goes on to the next
-// speaker's turn. The first button then switches the speakers on and off: a
-// page always opens with them off, the player as it comes. Switched on, there is
-//   - the segments bar in place of the player's progress bar, fading in and
-//     out with the controls, broken at chapters, with YouTube's own preview
-//     pictures above the pointer. It looks like the player's own bar, or, if
-//     chosen in the panel's menu, like a brushed-metal rail;
-//   - what the speakers panel sets up: unchecked speakers skipped, speeds per
-//     speaker.
+// speaker's turn. The first button then shows and hides the segments bar: in
+// place of the player's progress bar, fading in and out with the controls,
+// broken at chapters, with YouTube's own preview pictures above the pointer.
+// It looks like the player's own bar, or, if chosen in the panel's menu, like
+// a brushed-metal rail. A page always opens with the bar hidden.
+//
 // A right-click on the first button opens the speakers panel, the Zanshin
-// app's own, on the player above the button, and closes it again.
+// app's own, on the player above the button, and closes it again. What it
+// sets up for a video (unchecked speakers skipped, silences skipped, speeds
+// per speaker) is kept with the video and holds whether the bar shows or not,
+// from the moment the page opens.
 import { LANE_INSET_PX, defineSegmentsBar } from './bar/segments-bar.js';
 import * as bridge from './page/bridge.js';
 import { createPlayerButton } from './page/button.js';
@@ -107,8 +108,8 @@ import {
   // { id, status: 'idle' | 'working' | 'ready' | 'error', result, state, run, error, ... }
   let session = null;
   let prefs = { look: 'youtube' };
-  let active = false;     // whether the speakers are switched on for this video: the segments bar, skipping, speeds
-  let panelOpen = false;  // whether the speakers panel is up, which it is only while they are on
+  let barOn = false;      // whether the segments bar shows for this video; what the panel set up holds either way
+  let panelOpen = false;  // whether the speakers panel is up, which it is only while the bar shows
   let yielding = false;   // whether it is out of the way of the bar's preview picture just now
 
   /** The bar looks like the player's own unless the metal rail was chosen. */
@@ -180,8 +181,11 @@ import {
     refreshExtras();
     for (const delay of [1500, 5000]) setTimeout(() => { if (session === mine) refreshExtras(); }, delay);
     mount();
-    // A fresh result shows itself on the bar; one from before waits for the button, the player as it comes.
+    // Speeds per speaker take the player's speed over, and hand it back when they go.
+    if (mine.state.speedsOn) mine.baseRate ??= moviePlayer()?.getPlaybackRate?.() ?? 1;
+    // A fresh result shows itself on the bar; one from before waits for the button, with its choices in force.
     show(fresh, false);
+    moveOn(mine);
   }
 
   const colorsOf = mine => colorsForSet(mine.result.speakerColors, mine.state.colorSet);
@@ -203,11 +207,11 @@ import {
   function onButton() {
     if (!session) return;
     if (session.status === 'working') session.run.abort();
-    else if (session.status === 'ready') show(!active, false);
+    else if (session.status === 'ready') show(!barOn, false);
     else identify(session);
   }
 
-  /** A right-click on the button: the speakers panel, and the speakers with it; again, and the panel goes. */
+  /** A right-click on the button: the speakers panel, and the bar with it; again, and the panel goes. */
   function onPanel() {
     if (session?.status !== 'ready') return false;
     show(true, !panelOpen);
@@ -343,7 +347,7 @@ import {
     return true;
   }
 
-  const barWanted = () => Boolean(session?.result) && active && !adShowing();
+  const barWanted = () => Boolean(session?.result) && barOn && !adShowing();
 
   function showBar(shown) {
     const progress = bar.parentElement;
@@ -356,26 +360,17 @@ import {
   }
 
   /**
-   * Switch the speakers on or off for this video: on, the segments bar in the
-   * progress bar's place, with or without the panel, and playback as the panel
-   * has it; off, the player as it comes.
+   * Show the segments bar in the progress bar's place, with or without the
+   * panel, or hide both: the player's own bar again. Playback goes on as the
+   * panel has it either way.
    */
   function show(on, panels) {
-    const mine = session;
-    const was = active;
-    active = Boolean(on) && Boolean(mine?.result);
-    panelOpen = active && Boolean(panels);
+    barOn = Boolean(on) && Boolean(session?.result);
+    panelOpen = barOn && Boolean(panels);
     panel.open = panelOpen && !adShowing();
-    if (mine && active !== was) {
-      mine.skip = null;
-      // Speeds per speaker take the player's speed over, and hand it back.
-      if (!active) restoreRate(mine);
-      else if (mine.state.speedsOn) mine.baseRate = moviePlayer()?.getPlaybackRate?.() ?? 1;
-    }
     showBar(barWanted());
     placePanel();
     render();
-    if (mine && active && !was) moveOn(mine);
   }
 
   /*
@@ -387,7 +382,7 @@ import {
   function render() {
     if (!session) return;
     if (session.status === 'working') button.setWorking(session.progress, session.detail);
-    else if (session.status === 'ready') button.setReady(active, true);
+    else if (session.status === 'ready') button.setReady(barOn, true);
     else if (session.status === 'error') { if (button.element.dataset.state !== 'error') button.setError(session.error); }
     else button.setIdle();
     button.element.dataset.video = session.id;
@@ -535,7 +530,7 @@ import {
         bridge.call('savePrefs', prefs).catch(() => {});
         break;
       // The panel makes way for the button, which shows how far along it is.
-      case 'rerun': show(active, false); identify(mine); break;
+      case 'rerun': show(barOn, false); identify(mine); break;
       case 'copy':
         navigator.clipboard.writeText(JSON.stringify(mine.result.segments, null, 2)).then(
           () => button.flash('Copied to the clipboard'), () => button.flash('Could not copy'));
@@ -572,7 +567,7 @@ import {
   function seek(time) {
     const player = moviePlayer();
     const mine = session;
-    const target = mine?.result && active ? skipTarget(mine.result.segments, time, { ...skipOptions(mine), minimum: 0 }) : time;
+    const target = mine?.result ? skipTarget(mine.result.segments, time, { ...skipOptions(mine), minimum: 0 }) : time;
     if (!seekTo(target)) return;
     // As in Zanshin, seeking a video that has not been started starts it.
     if ([-1, 5].includes(player.getPlayerState?.())) player.playVideo?.();
@@ -586,7 +581,7 @@ import {
    */
   function moveOn(mine) {
     const video = contentVideo();
-    if (mine !== session || !mine?.result || !active || !video || video.ended) return;
+    if (mine !== session || !mine?.result || !video || video.ended) return;
     if ([-1, 5].includes(moviePlayer()?.getPlayerState?.())) return;
     const time = video.currentTime;
     const target = skipTarget(mine.result.segments, time, { ...skipOptions(mine), minimum: 0 });
@@ -604,7 +599,7 @@ import {
     const video = contentVideo();
     if (!mine?.result || !video) return;
     const { hidden, autoSkip } = skipOptions(mine);
-    const unheard = segment => active && autoSkip && hidden.has(segment.speaker);
+    const unheard = segment => autoSkip && hidden.has(segment.speaker);
     const target = (direction > 0 ? nextTurn : previousTurn)(mine.result.segments, video.currentTime, unheard);
     if (target !== null) seek(target);
   }
@@ -639,7 +634,7 @@ import {
   /** Skip what is not to be heard, and play each speaker at their speed. */
   function steer(video) {
     const mine = session;
-    if (!mine?.result || !active || video.paused || video.seeking || video.ended) return;
+    if (!mine?.result || video.paused || video.seeking || video.ended) return;
     const time = video.currentTime;
     const segments = mine.result.segments;
     mine.skip ??= skipOptions(mine);

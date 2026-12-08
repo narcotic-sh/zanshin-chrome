@@ -13,7 +13,7 @@ The run is driven as a user would: the button among the player's controls
 starts it, the segments come from what the extension stored, the bar and the
 speakers panel are checked on the page and against the player's own bar and
 tooltips, and the tab is then closed and the video opened again to see that the
-result is still there, switched off until the button is clicked.
+result is still there, its bar hidden until the button is clicked.
 """
 import argparse
 import json
@@ -491,11 +491,11 @@ def run(directory, failure, reference, save, verbose=False):
         button.wait_for(timeout=10000)
         if button.get_attribute("data-status"):
             raise ValueError("The video was diarized again instead of being restored")
-        # It comes back switched off: the player as it comes, with the two buttons.
+        # It comes back with the bar hidden: the player's own bar, with the two buttons.
         page.wait_for_timeout(1500)
         if page.evaluate(BAR_ON, True) or page.evaluate("() => document.querySelector('zanshin-speakers-panel')?.open") \
                 or button.get_attribute("aria-pressed") != "false" or not onward.is_visible():
-            raise ValueError("A video that was done before should open with the speakers switched off")
+            raise ValueError("A video that was done before should open with the segments bar hidden")
         # The next-speaker button works all the same.
         now = page.evaluate("() => document.querySelector('#movie_player video').currentTime")
         current = next((s for s in segments if s["start"] <= now < s["end"]), None)
@@ -510,7 +510,7 @@ def run(directory, failure, reference, save, verbose=False):
         if again["fills"] != bar["fills"] or not again["shown"]:
             raise ValueError(f"The stored result did not come back as it was: {again}")
         check_panel(page, button, result["speakerCount"])
-        print(f"Reopened in a new tab: switched off, next speaker went {now:.2f} s → {landed:.2f} s, and the button "
+        print(f"Reopened in a new tab: bar hidden, next speaker went {now:.2f} s → {landed:.2f} s, and the button "
               "brought bar and panel back from storage, no second run.")
         evidence = worker.evaluate("() => self.testEvidence ?? null") if failure != "auto" else None
         context.close()
