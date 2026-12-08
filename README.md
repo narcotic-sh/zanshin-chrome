@@ -1,17 +1,13 @@
 # 残心 / Zanshin for Chrome
 
-A Chrome extension that shows who speaks when in a YouTube video and lets you
-watch it by speaker.
+Visualize and navigate YouTube videos by speaker. 
 
 ![The segments bar in YouTube's player](screenshot.jpg)
 
-Click the speakers button in the player's controls. The progress bar becomes a
-segments bar with one colour per speaker. Right-click the button for the
-speakers panel, where you can skip speakers, jump to a speaker's next turn and
-give each speaker a playback speed.
+Click the speakers button in the player controls. The progress bar becomes a segments bar, each color corresponding to one speaker. Click any speaker segment to seek to the beginning of it, and right-click to seek to any position. Right-click the speakers button to bring up the
+speakers panel, where you can give each speaker a different playback speed, and even disable (auto-skip) speakers.
 
-The speakers are identified locally, in the browser. The audio never leaves
-it. The models (about 17 MB) are downloaded once from `models.senko.sh`.
+The speakers are identified (i.e. diarization) fully locally, in Chrome. The audio never leaves. The models (about 17 MB) are downloaded once from `models.senko.sh`.
 
 Zanshin for Chrome will be on the Chrome Web Store soon.
 
