@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Segments bar harness</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; height: 100vh; background: #3d4637; font: 14px system-ui; }
+  #stage { position: fixed; left: 18px; bottom: 18px; box-sizing: border-box; width: 900px;
+    padding: 12px 12px 10px; border-radius: 8px; background: #202124; }
+  input { position: fixed; top: 10px; left: 10px; }
+</style>
+<input id="text" aria-label="text">
+<div id="stage"></div>
+<script type="module">
+  // The extension's modules, unbundled, on a page without YouTube.
+  import { defineSegmentsBar } from '../extension/bar/segments-bar.js';
+
+  const bar = document.createElement(defineSegmentsBar());
+  document.querySelector('#stage').append(bar);
+  window.bar = bar;
+  window.events = [];
+  for (const type of ['seek', 'hover', 'interaction']) {
+    bar.addEventListener(type, event => window.events.push({ type, detail: event.detail }));
+  }
+</script>

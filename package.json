@@ -1,0 +1,17 @@
+{
+  "name": "zanshin-chrome",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Zanshin for Chrome: see who speaks when in a YouTube video, worked out locally in the browser.",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "pnpm build && uv run --python 3.15 --with playwright python3 tests/verify.py",
+    "test:bar": "pnpm build && node --test tests/ && uv run --python 3.15 --with playwright python3 tests/verify_bar.py"
+  },
+  "packageManager": "pnpm@10.20.0",
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

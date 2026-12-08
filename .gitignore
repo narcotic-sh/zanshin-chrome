@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+/dist/
+__pycache__/
+*.py[cod]
+*.crx
+*.pem
+*.zip
