@@ -107,7 +107,8 @@ function nextIcon() {
       s('rect', { width: 24, height: 24, fill: '#fff' }),
       s('path', { d: ARROW, fill: '#000', stroke: '#000', 'stroke-width': 3.6, 'stroke-linejoin': 'round' }),
       s('rect', { x: 18.75, y: 6.2, width: 4.6, height: 12.6, rx: 2.3, fill: '#000' })),
-    s('g', { opacity: 0.45, mask: 'url(#zanshin-next-gap)' },
+    // Dimmed, but not by much: the player's shadow under the icons shows through and dims them further.
+    s('g', { opacity: 0.7, mask: 'url(#zanshin-next-gap)' },
       s('circle', { cx: 9.85, cy: 7.5, r: 4 }),
       s('path', { d: 'M1.85 20.2c.4-4.2 3.6-6.4 8-6.4s7.6 2.2 8 6.4a.6.6 0 0 1-.6.65H2.45a.6.6 0 0 1-.6-.65Z' })),
     s('path', { class: 'zanshin-icon-arrow', d: ARROW }),
