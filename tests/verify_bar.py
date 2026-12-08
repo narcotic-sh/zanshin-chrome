@@ -1272,6 +1272,33 @@ def check_page_script(page):
     assert not js("() => document.querySelector('zanshin-speakers-panel').open")
     assert js("() => stored.has('video:' + new URL(location.href).searchParams.get('v'))") is False
 
+    # --- chapters, on to another video from this one --------------------------
+    # YouTube hands the new page's data to the navigation's event, while its page still holds the data of
+    # the video before for a moment. The chapters and their titles are the new video's all the same.
+    def page_data(video, chapters):
+        return {"currentVideoEndpoint": {"watchEndpoint": {"videoId": video}},
+                "playerOverlays": {"playerOverlayRenderer": {"decoratedPlayerBarRenderer": {"decoratedPlayerBarRenderer": {
+                    "playerBar": {"multiMarkersPlayerBarRenderer": {"markersMap": [{"key": "DESCRIPTION_CHAPTERS", "value": {
+                        "chapters": [{"chapterRenderer": {"title": {"simpleText": chapter["title"]},
+                                                          "timeRangeStartMillis": chapter["start"] * 1000}}
+                                     for chapter in chapters]}}]}}}}}}}
+    onward_id = "chapters0001"
+    js("""([result, before, after]) => {
+        stored.set('video:' + result.videoId, result);
+        document.querySelector('ytd-watch-flexy').data = before;
+        history.pushState(null, '', '/watch?v=' + result.videoId);
+        document.dispatchEvent(new CustomEvent('yt-navigate-finish', { detail: { response: { response: after } } }));
+        document.dispatchEvent(new Event('yt-page-data-updated'));
+    }""", [{**RESULT, "videoId": onward_id},
+           page_data(VIDEO_ID, [{"title": "Before", "start": 0}, {"title": "Still before", "start": 900}]),
+           page_data(onward_id, CHAPTERS)])
+    page.wait_for_function("() => document.querySelector('.zanshin-button[data-state]').dataset.state === 'ready'")
+    button.click()
+    settle()
+    bar.move_to(1800)
+    assert bar.tooltip()["label"] == "Middle", bar.tooltip()
+    bar.leave()
+
 
 def main():
     parser = argparse.ArgumentParser(description="Check the segments bar in headless Chromium.")
@@ -1315,7 +1342,8 @@ def main():
     print("the player's own look is thin, in pieces at chapters and taller under the pointer,")
     print("zooming, panning and dragging show at once and only the bar's own moves glide,")
     print("and the built page script identifies, shows the bar and the app's panel, steers playback, goes on to the")
-    print("next speaker, starts switched off and removes, on a stand-in player under Trusted Types.")
+    print("next speaker, starts switched off, removes and has the chapters of a video come to from another,")
+    print("on a stand-in player under Trusted Types.")
 
 
 if __name__ == "__main__":

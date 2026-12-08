@@ -44,37 +44,44 @@ export function mountPoints() {
  * =========================================================
  */
 
-const pageData = new Map(); // video ID -> the watch page's data, as YouTube last delivered it
+// The chapters are in the watch page's data. YouTube hands that to this event
+// on every navigation within the site.
+let delivered = null;
+document.addEventListener('yt-navigate-finish', event => { delivered = event.detail?.response?.response ?? null; });
 
-function remember(data) {
-  const id = data?.currentVideoEndpoint?.watchEndpoint?.videoId;
-  if (id) {
-    pageData.clear();
-    pageData.set(id, data);
-  }
-}
-
-// YouTube hands the page's data to this event on every navigation within the
-// site; the first page load has it in a global instead.
-document.addEventListener('yt-navigate-finish', event => remember(event.detail?.response?.response));
-document.addEventListener('yt-page-data-updated', () => remember(document.querySelector('ytd-watch-flexy')?.data));
+/**
+ * Everywhere the watch page's data may be. Each is for the video it names
+ * and not always this one: for a moment after a navigation the page still
+ * holds the data of the video before, and the global is the first page's.
+ */
+const pageData = () => [
+  delivered,
+  moviePlayer()?.getWatchNextResponse?.(),
+  document.querySelector('ytd-watch-flexy')?.data,
+  window.ytInitialData,
+];
 
 /** [{ title, start }] in seconds for this video; empty if it has no chapters. */
 export function chaptersOf(videoId, duration) {
-  if (!pageData.has(videoId)) remember(window.ytInitialData);
-  const markers = pageData.get(videoId)?.playerOverlays?.playerOverlayRenderer?.decoratedPlayerBarRenderer
-    ?.decoratedPlayerBarRenderer?.playerBar?.multiMarkersPlayerBarRenderer?.markersMap;
-  if (Array.isArray(markers)) {
-    const pick = key => markers.find(marker => marker?.key === key && marker.value?.chapters?.length)?.value.chapters;
-    const chapters = pick('DESCRIPTION_CHAPTERS') ?? pick('AUTO_CHAPTERS') ??
-      markers.find(marker => marker?.value?.chapters?.length)?.value.chapters;
-    const listed = (chapters ?? []).map(({ chapterRenderer: chapter }) => ({
-      title: chapter?.title?.simpleText ?? chapter?.title?.runs?.map(run => run.text).join('') ?? '',
-      start: Number(chapter?.timeRangeStartMillis) / 1000,
-    })).filter(chapter => Number.isFinite(chapter.start));
+  for (const data of pageData()) {
+    if (data?.currentVideoEndpoint?.watchEndpoint?.videoId !== videoId) continue;
+    const listed = chaptersIn(data);
     if (listed.length > 1) return listed;
   }
   return chaptersFromProgressBar(duration);
+}
+
+function chaptersIn(data) {
+  const markers = data.playerOverlays?.playerOverlayRenderer?.decoratedPlayerBarRenderer
+    ?.decoratedPlayerBarRenderer?.playerBar?.multiMarkersPlayerBarRenderer?.markersMap;
+  if (!Array.isArray(markers)) return [];
+  const pick = key => markers.find(marker => marker?.key === key && marker.value?.chapters?.length)?.value.chapters;
+  const chapters = pick('DESCRIPTION_CHAPTERS') ?? pick('AUTO_CHAPTERS') ??
+    markers.find(marker => marker?.value?.chapters?.length)?.value.chapters;
+  return (chapters ?? []).map(({ chapterRenderer: chapter }) => ({
+    title: chapter?.title?.simpleText ?? chapter?.title?.runs?.map(run => run.text).join('') ?? '',
+    start: Number(chapter?.timeRangeStartMillis) / 1000,
+  })).filter(chapter => Number.isFinite(chapter.start));
 }
 
 /** Without the page's data, the player's own bar still shows where chapters start, if not their titles. */
