@@ -1043,6 +1043,42 @@ def check_motion(page):
     assert drawn() == "1800 0 900 1" and bar.window() == left, drawn()
     page.mouse.wheel(0, 100000)
     page.emulate_media(reduced_motion="no-preference")
+
+    # --- a glide on a bar with many chapters, in the YouTube look -----------------------------------
+    # There every gap between chapters has width of its own, and one that goes out of sight at an end
+    # of the bar hands it back to the recording. A glide that took the window's two ends evenly from
+    # where they were to where they were going was pushed about by that, now left and now right as
+    # gaps went at either end. It holds its still point instead, and nothing on the bar turns round
+    # on the way: not near that point, nor to either side of it.
+    bar.js("() => bar.setAttribute('variant', 'youtube')")
+    bar.js("duration => { bar.chapters = Array.from({ length: 33 }, (_, i) => ({ title: `c${i}`, start: i * duration / 33 })); }", DURATION)
+    target = {"start": 0.3152, "end": 0.5292}
+    for share in (0.40, 0.37, 0.48):
+        seen = bar.js("""async ([seconds, target]) => {
+            bar.resetZoom(); bar.currentTime = seconds;
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const head = bar.shadowRoot.querySelector('.playhead'), width = bar.shadowRoot.querySelector('.lane').getBoundingClientRect().width, seen = [];
+            bar.restoreZoom(target);
+            for (const from = performance.now(); performance.now() - from < 1300;) {
+                await new Promise(done => requestAnimationFrame(done));
+                seen.push(parseFloat(head.style.left) / 100 * width);
+            }
+            return seen; }""", [share * DURATION, target])
+        steps = [b - a for a, b in zip(seen, seen[1:]) if abs(b - a) > 1e-9]
+        way = 1 if seen[-1] > seen[0] else -1
+        assert len(steps) > 20, steps                                                            # it glided,
+        assert sum(-way * step for step in steps if way * step < 0) < 0.5, (share, steps)        # next to none of it backwards,
+        near(bar.window()["start"], target["start"], 1e-9); near(bar.window()["end"], target["end"], 1e-9)   # to where it was sent
+    # The window that holds a place on the bar keeps to the recording: at its very start, where the place
+    # asked for cannot be had, the first step of a zoom already has the anchor as near to it as can be.
+    bar.js("() => { bar.resetZoom(); bar.currentTime = 0.4 * 3600; }")
+    bar.frames()
+    bar.js("() => bar.restoreZoom({ start: 0.3152, end: 0.5292 })")
+    page.wait_for_timeout(540)                                    # just under way
+    early = bar.js("() => bar.shadowRoot.querySelector('.segments').getAttribute('viewBox').split(' ').map(Number)")
+    assert 0 < early[0] < 60 and early[2] < 3600 / (1 - 4 * 32 / lane["width"]), early   # already off the start of the recording, a little
+    page.wait_for_timeout(900)
+    bar.js("() => { bar.resetZoom(); bar.chapters = []; }")
     bar.js("() => bar.removeAttribute('variant')")
 
 

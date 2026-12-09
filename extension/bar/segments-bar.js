@@ -718,11 +718,17 @@ export class SegmentsBar extends HTMLElement {
     const past = ratio => this.#layoutOf(windowAt(ratio)).place(seconds) - along;
     // Fine enough that many small steps of a zoom do not add up to anything seen.
     const fine = 1e-4 / (this.#laneWidth || 1);       // a ten-thousandth of a pixel
-    const off = past(along);
-    if (!(Math.abs(off) > fine)) return windowAt(along);
+    // A window stops at the ends of the recording, and past the ratios that put it there it does not
+    // move at all. The search keeps to the ratios between: one begun outside them saw the anchor not
+    // move, took that for being close, and stopped short of where it belongs.
+    const shown = span(windowAt(along));
+    const within = ratio => Math.min(anchor / shown, Math.max((anchor - (1 - shown)) / shown, ratio));
+    const first = within(along);
+    const off = past(first);
+    if (!(Math.abs(off) > fine)) return windowAt(first);
     // The recording has at least half of the bar, so the anchor moves at least half as far as the window.
-    let low = off > 0 ? along - 2 * off - fine : along;
-    let high = off > 0 ? along : along - 2 * off + fine;
+    let low = off > 0 ? within(first - 2 * off - fine) : first;
+    let high = off > 0 ? first : within(first - 2 * off + fine);
     for (let step = 0; step < 40 && !sameWindow(windowAt(low), windowAt(high)); step += 1) {
       const middle = (low + high) / 2;
       const miss = past(middle);
@@ -1214,16 +1220,37 @@ export class SegmentsBar extends HTMLElement {
       return;
     }
     const eased = share < 0.5 ? 4 * share ** 3 : 1 - (-2 * share + 2) ** 3 / 2;
-    const between = (from, to) => from + (to - from) * eased;
     if (share >= 1) {
       this.#slide = null;
       this.#shown = this.#view;
     } else {
-      this.#shown = { start: between(slide.from.start, this.#view.start), end: between(slide.from.end, this.#view.end) };
+      this.#shown = this.#between(slide.from, this.#view, eased);
       this.#motionFrame = requestAnimationFrame(this.#stepSlide);
     }
     this.#draw();
   };
+
+  /**
+   * The window `share` of the way from one window to another. The window's
+   * width goes evenly from the one to the other, and so does the place on the
+   * bar of the glide's still point (see stillPoint); the window is the one
+   * that has that point there.
+   *
+   * Where time runs evenly that is the same as taking both ends of the window
+   * evenly from one to the other. In the YouTube look it is not. Every gap
+   * that goes out of sight at an end hands its width back to the recording,
+   * and with the ends taken evenly each one pushed everything a few pixels
+   * towards its end of the bar: on a recording with many chapters, now left
+   * and now right, many times in one glide. Held at the still point, a gap
+   * that goes only moves things on the way they were going.
+   */
+  #between(from, to, share) {
+    const mix = (a, b) => a + (b - a) * share;
+    const anchor = stillPoint(from, to);
+    const seconds = anchor * this.#duration;
+    const along = mix(this.#layoutOf(from).place(seconds), this.#layoutOf(to).place(seconds));
+    return this.#holding(mix(span(from), span(to)), anchor, along);
+  }
 
   /** Bring the tooltip back once panning, dragging and zooming out have stopped for a moment. */
   #settle() {
@@ -1321,6 +1348,22 @@ function svg(tag, attributes = {}) {
   const element = document.createElementNS(SVG, tag);
   for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
   return element;
+}
+
+/**
+ * The place in the recording that a glide from one window to another leaves
+ * where it is: as far across the one as across the other. A glide that only
+ * moves along has none, and one that zooms may have it out of sight; the
+ * middle of where the glide is going stands in for it then.
+ */
+function stillPoint(from, to) {
+  const grown = span(to) - span(from);
+  if (Math.abs(grown) > 1e-9) {
+    const point = (from.start * span(to) - to.start * span(from)) / grown;
+    const across = locate(from, point);
+    if (across >= 0 && across <= 1) return point;
+  }
+  return (to.start + to.end) / 2;
 }
 
 /** Whether the key press belongs to a text field rather than to the bar. */
