@@ -96,6 +96,11 @@ const GROW_EASE = bezier(0.05, 0, 0, 1);   // along this curve
 // at its tallest and shorter with the bar under it, down to this share less.
 const HEAD_PX = 23;
 const HEAD_SHRINK = 0.25;
+// In the player the marker lies on any of the speakers' colours and on any picture, and it is about
+// as light as several of them (gold, cyan, the lighter greens, a light picture). So it has a dark
+// line 1 px wide down either side, as the crosshair of cs16.css has round its bars, and in that
+// colour: light between two darks shows on anything, light or dark.
+const HEAD_EDGE = '#292c21';
 // The bar's own ground, so that it reads the same over any picture: the grey of the track in the
 // Zanshin app, opaque. It is about three times as bright as a black picture and as the darkest
 // speaker's colour (3:1 is what WCAG asks between a graphic and what it lies on), so the bar keeps
@@ -201,7 +206,10 @@ const STYLE = `
   .outline .quiet { fill: rgb(255 255 255 / ${EDGE_QUIET}); }
   .edges path { fill: color-mix(in oklab, oklch(from var(--speaker) max(l, ${EDGE_FLOOR}) c h),
     color-mix(in srgb, #fff ${EDGE_WHITE}, var(--speaker))); }
-  /* The playhead is Zanshin's own marker (above), about the middle of the bar; see #sizePlayhead for its height. */
+  /* The playhead is Zanshin's own marker (above), about the middle of the bar; see #sizePlayhead for its height.
+     Its glow is as it is there, with a dark edge down either side inside it (see HEAD_EDGE). */
+  :host([variant="youtube"]) .playhead { box-shadow: -1px 0 ${HEAD_EDGE}, 1px 0 ${HEAD_EDGE},
+    0 0 4px rgb(255 255 255 / 0.7), 0 0 8px rgb(0 0 0 / 0.5); }
   /* The tooltip keeps its distance from the tallest the bar gets under it. */
   :host([variant="youtube"]) .tooltip { bottom: calc(100% + ${18 + (THIN_RAISED_PX - THIN_BOX_PX) / 2}px); }
 

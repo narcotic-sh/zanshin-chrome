@@ -781,12 +781,14 @@ def check_youtube_look(page):
     bar.frames()
 
     # --- the playhead is the Zanshin app's own time marker: as tall as it is there (23 px) over a chapter
-    # at its tallest, and shorter with the bar under it, by a quarter at most
+    # at its tallest, and shorter with the bar under it, by a quarter at most. In the player it has a dark
+    # edge 1 px wide down either side, inside its glow, in the colour of the edges of cs16.css's crosshair.
     marker = """() => { const head = bar.shadowRoot.querySelector('.playhead'), style = getComputedStyle(head), box = head.getBoundingClientRect();
         return { width: box.width, height: box.height, centre: [(box.left + box.right) / 2, (box.top + box.bottom) / 2],
                  colour: style.backgroundColor, shadow: style.boxShadow, radius: style.borderRadius, transform: style.transform }; }"""
     zanshins = {"width": 2, "colour": "rgb(196, 181, 80)", "radius": "0px", "transform": "none",
-                "shadow": "rgba(255, 255, 255, 0.7) 0px 0px 4px 0px, rgba(0, 0, 0, 0.5) 0px 0px 8px 0px"}
+                "shadow": "rgb(41, 44, 33) -1px 0px 0px 0px, rgb(41, 44, 33) 1px 0px 0px 0px, "
+                          "rgba(255, 255, 255, 0.7) 0px 0px 4px 0px, rgba(0, 0, 0, 0.5) 0px 0px 8px 0px"}
     def marker_is(height):
         got = bar.js(marker)
         assert {key: got[key] for key in zanshins} == zanshins, got
@@ -799,6 +801,18 @@ def check_youtube_look(page):
     marker_is(23 * (1 - 0.25 * (raised - close) / (raised - rest)))   # the pointer near, but on another chapter
     bar.leave()
     marker_is(23 * 0.75)
+    # What is painted where the marker lies on a speaker as light as itself (B, #ecee6e), and where it
+    # stands out above the bar on a white picture: the marker's colour between two dark edges.
+    bar.js("() => { bar.currentTime = 2700; document.body.style.background = document.querySelector('#stage').style.background = '#fff'; }")
+    bar.frames()
+    centre = bar.js("() => { const box = bar.shadowRoot.querySelector('.playhead').getBoundingClientRect(); return (box.left + box.right) / 2; }")
+    for dy in (0, -6):
+        across = [painted(page, centre + dx, middle + dy) for dx in (-2, -1, 0, 1)]
+        edges, line = (across[0], across[3]), across[1:3]
+        assert all(max(pixel) <= 80 for pixel in edges), (dy, across)                                    # dark either side,
+        assert all(abs(a - b) <= 40 for pixel in line for a, b in zip(pixel, (196, 181, 80))), (dy, across)   # the marker between
+    bar.js("() => { bar.currentTime = 1800; document.body.style.background = document.querySelector('#stage').style.background = ''; }")
+    bar.frames()
 
     # --- zoomed: the gaps go with the recording, and both ends in sight are round -------------------
     page.mouse.move(lane["left"] + room * 0.5 + 4, bar.y())       # on 30:00
