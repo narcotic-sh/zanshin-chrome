@@ -19,6 +19,7 @@
 // from the moment the page opens. The colours and the part of the recording
 // the bar was left showing are kept with it too: a bar that comes up again
 // glides back to that part, as Zanshin's does.
+import { defineBarHaze } from './bar/haze.js';
 import { LANE_INSET_PX, defineSegmentsBar } from './bar/segments-bar.js';
 import * as bridge from './page/bridge.js';
 import { createPlayerButton } from './page/button.js';
@@ -91,6 +92,9 @@ import {
 
   const bar = document.createElement(defineSegmentsBar());
   bar.thumbnailSize = PREVIEW_BOX;
+  // The picture is blurred round the bar. That is a part of its own, outside the controls: see bar/haze.js.
+  const haze = document.createElement(defineBarHaze());
+  haze.target = bar;
   const panel = document.createElement(defineSpeakersPanel());
   const button = createPlayerButton({ onClick: onButton, onMenu: onPanel, onNext: () => turn(1), onPrevious: () => turn(-1) });
 
@@ -312,11 +316,17 @@ import {
     if (!session) {
       button.unmount();
       bar.remove();
+      haze.remove();
       return;
     }
     const { controls, chrome, progress } = mountPoints();
     if (controls && chrome) button.mount(controls, chrome);
     if (progress && bar.parentElement !== progress) progress.append(bar);
+    // The haze lies right under the controls: before them among what they are in, and as high in the stack.
+    if (chrome && haze.nextElementSibling !== chrome) {
+      chrome.before(haze);
+      haze.style.zIndex = getComputedStyle(chrome).zIndex;
+    }
     let settled = Boolean(controls && chrome && progress);
     if (session.result) settled = placePanel() && settled;
     if (!settled) mountTimer = setTimeout(mount, 500);
@@ -679,6 +689,7 @@ import {
   // video's own clock, which keeps ticking in a background tab.
   function frame() {
     requestAnimationFrame(frame);
+    haze.follow();
     const mine = session;
     if (mine && (button.element.matches(':hover') || button.next.matches(':hover'))) keepControls();
     else if (mine?.status === 'working' && moviePlayer()?.matches(':hover')) keepControls();

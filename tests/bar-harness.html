@@ -12,11 +12,21 @@
 <div id="stage"></div>
 <script type="module">
   // The extension's modules, unbundled, on a page without YouTube.
+  import { defineBarHaze } from '../extension/bar/haze.js';
   import { defineSegmentsBar } from '../extension/bar/segments-bar.js';
 
   const bar = document.createElement(defineSegmentsBar());
-  document.querySelector('#stage').append(bar);
+  // The bar is in a box of its own, as it is in a player's controls, and the haze round it outside that.
+  const controls = document.createElement('div');
+  controls.id = 'controls';
+  controls.append(bar);
+  const haze = document.createElement(defineBarHaze());
+  haze.target = bar;
+  document.querySelector('#stage').append(haze, controls);
+  const follow = () => { haze.follow(); requestAnimationFrame(follow); };
+  follow();
   window.bar = bar;
+  window.haze = haze;
   window.events = [];
   for (const type of ['seek', 'hover', 'interaction', 'zoom']) {
     bar.addEventListener(type, event => window.events.push({ type, detail: event.detail }));

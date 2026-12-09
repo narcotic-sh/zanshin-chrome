@@ -57,7 +57,9 @@ WATCH_PAGE = """<!doctype html>
   body { margin: 0; min-height: 100vh; background: #0f0f0f; }
   ytd-watch-flexy { display: flex; gap: 24px; padding: 24px; }
   #movie_player { position: relative; width: 800px; height: 450px; background: #000; }
-  .ytp-chrome-bottom { position: absolute; left: 12px; right: 12px; bottom: 0; height: 62px; }
+  .ytp-chrome-bottom { position: absolute; left: 12px; right: 12px; bottom: 0; height: 62px; z-index: 59;
+    transition: opacity 0.25s cubic-bezier(0, 0, 0.2, 1); }
+  .ytp-autohide .ytp-chrome-bottom { opacity: 0; transition: opacity 0.1s cubic-bezier(0.4, 0, 1, 1); }
   .ytp-progress-bar-container { position: absolute; left: 0; right: 0; bottom: 56px; height: 6px; }
   .ytp-progress-bar { height: 100%; background: #f03; }
   .ytp-right-controls { position: absolute; right: 0; bottom: 4px; height: 48px; display: flex; }
@@ -290,6 +292,20 @@ def painted(page, x, y):
         context.drawImage(image, 0, 0);
         return [...context.getImageData(Math.round(x * devicePixelRatio), Math.round(y * devicePixelRatio), 1, 1).data].slice(0, 3);
     }""", {"shot": shot, "x": x, "y": y})
+
+
+def contrast(page, x, y, count=32):
+    """How far apart the lightest and the darkest of `count` pixels in a row are, from 0 to 255."""
+    import base64
+    shot = "data:image/png;base64," + base64.b64encode(page.screenshot()).decode()
+    return page.evaluate("""async ({ shot, x, y, count }) => {
+        const image = await createImageBitmap(await (await fetch(shot)).blob());
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const reds = [...context.getImageData(Math.round(x * devicePixelRatio), Math.round(y * devicePixelRatio), count, 1).data].filter((_, at) => at % 4 === 0);
+        return Math.max(...reds) - Math.min(...reds);
+    }""", {"shot": shot, "x": x, "y": y, "count": count})
 
 
 def picture(page, path):
@@ -657,6 +673,10 @@ def check_youtube_look(page):
     pieces_are(rest, rest, rest)
 
     # --- what is painted: the speakers' colours in the bar, the page through the gaps ---------------
+    # The page is given the stage's colour for this: the haze round the bar blurs what is behind it, and
+    # one colour blurred is still that colour.
+    bar.js("() => { document.body.style.background = '#202124'; }")
+    bar.frames()
     backdrop = painted(page, lane["left"] + 100, host["top"] - 8)      # the stage the bar lies on
     assert backdrop == [0x20, 0x21, 0x24], backdrop
     middle = lane["top"] + raised / 2
@@ -688,7 +708,7 @@ def check_youtube_look(page):
     # So the bar is painted the same whatever picture it lies on: on a black one and on a white one
     # the rim, a speaker's stretch, the hairline and the track are the very same pixels.
     def on(colour):
-        bar.js("c => { document.querySelector('#stage').style.background = c; }", colour)
+        bar.js("c => { document.body.style.background = document.querySelector('#stage').style.background = c; }", colour)
         bar.frames()
         return [painted(page, bar.x_of(at), middle + dy) for at in (300, 1250, 2700)
                 for dy in (-rest / 2 - 1, -rest / 2, 0, rest / 2)]
@@ -702,6 +722,62 @@ def check_youtube_look(page):
     ratio = lambda a, b: (max(luminance(a), luminance(b)) + 0.05) / (min(luminance(a), luminance(b)) + 0.05)
     assert ratio(track, (0, 0, 0)) > 2.99 and ratio(track, (0x06, 0x00, 0x3a)) > 2.8, (ratio(track, (0, 0, 0)), ratio(track, (0x06, 0x00, 0x3a)))
     bar.js("() => { document.querySelector('#stage').style.background = ''; }")
+    bar.frames()
+
+    # --- a haze round the bar: the picture is blurred most next to the bar and less and less away from it
+    # An element of its own, outside what the bar is in: four layers one on top of another, each a blur of
+    # what is behind it, from 22 px above the bar's middle to 14 px below it and 12 px past either end.
+    haze = bar.js("""() => { const own = haze.getBoundingClientRect(), box = bar.getBoundingClientRect(), layers = [...haze.shadowRoot.querySelectorAll('i')];
+        return { next: haze.nextElementSibling.id, inside: haze.contains(bar), strength: haze.strength, idle: haze.hasAttribute('idle'),
+                 blurs: layers.map(layer => getComputedStyle(layer).backdropFilter), opacities: layers.map(layer => getComputedStyle(layer).opacity),
+                 masked: layers.every(layer => getComputedStyle(layer).maskImage.includes('linear-gradient')),
+                 above: box.top + box.height / 2 - own.top, below: own.bottom - box.top - box.height / 2, sides: [box.left - own.left, own.right - box.right] }; }""")
+    assert haze["next"] == "controls" and not haze["inside"] and haze["strength"] == 1 and not haze["idle"], haze
+    assert haze["blurs"] == ["blur(2px)", "blur(5px)", "blur(8px)", "blur(13px)"] and haze["opacities"] == ["1"] * 4 and haze["masked"], haze
+    assert [haze["above"], haze["below"], haze["sides"]] == [22, 14, [12, 12]], haze
+    # What is painted, on a stage of black and white stripes 4 px wide: the stripes are whole away from the
+    # bar, gone next to it, and in between they fade, above the bar over a longer way than below it.
+    bar.js("""() => { document.body.style.background = 'repeating-linear-gradient(90deg, #000 0 4px, #fff 4px 8px)';
+        document.querySelector('#stage').style.background = 'none'; }""")
+    bar.frames()
+    stripes = lambda dy, at=600: contrast(page, bar.x_of(at), middle + dy)
+    assert stripes(-40) == 255 and stripes(20) == 255, (stripes(-40), stripes(20))
+    assert stripes(-5) <= 10 and stripes(5) <= 10, (stripes(-5), stripes(5))
+    fading = [stripes(dy) for dy in (-22, -18, -14)]
+    assert fading[0] > fading[1] + 40 > fading[2] + 80 and fading[2] <= 30, fading
+    fading = [stripes(dy) for dy in (12, 10, 6)]
+    assert fading[0] > fading[1] + 40 > fading[2] + 80 and fading[2] <= 30, fading
+    # Along the bar it thins out the same way past the bar's ends.
+    assert contrast(page, lane["left"] - 16, middle - 6, 4) == 255 and contrast(page, lane["left"] + 12, middle - 6, 8) <= 10
+    # It follows the bar: narrower with it,
+    bar.js("() => { document.querySelector('#stage').style.width = '600px'; }")
+    bar.frames()
+    assert bar.js("() => [haze.getBoundingClientRect().width - bar.getBoundingClientRect().width, bar.getBoundingClientRect().left - haze.getBoundingClientRect().left]") == [24, 12]
+    bar.js("() => { document.querySelector('#stage').style.width = ''; }")
+    bar.frames()
+    # away with a bar that is hidden, there again with it,
+    state = "() => [haze.strength, haze.hasAttribute('idle'), getComputedStyle(haze).display]"
+    bar.js("() => { bar.hidden = true; }")
+    bar.frames()
+    assert bar.js(state) == [0, True, "none"], bar.js(state)
+    bar.js("() => { bar.hidden = false; }")
+    bar.frames()
+    assert bar.js(state) == [1, False, "block"], bar.js(state)
+    # and as strong, frame for frame, as what the bar is in is opaque. A player's controls come and go by
+    # their opacity, and inside them nothing could be blurred until they were fully back: out here the haze
+    # is part-way in when they are part-way in.
+    bar.js("() => { const controls = document.querySelector('#controls'); controls.style.transition = 'opacity 0.4s linear'; controls.style.opacity = '0'; }")
+    page.wait_for_timeout(600)
+    assert bar.js(state) == [0, True, "none"], bar.js(state)
+    bar.js("() => { document.querySelector('#controls').style.opacity = '1'; }")
+    page.wait_for_timeout(160)
+    strength, opacity = bar.js("() => [haze.strength, Number(getComputedStyle(document.querySelector('#controls')).opacity)]")
+    assert 0.1 < strength < 0.9 and abs(strength - opacity) < 0.1, (strength, opacity)
+    assert bar.js("() => [...haze.shadowRoot.querySelectorAll('i')].map(layer => Number(getComputedStyle(layer).opacity))") == [strength] * 4
+    page.wait_for_timeout(500)
+    assert bar.js(state) == [1, False, "block"], bar.js(state)
+    bar.js("() => { const controls = document.querySelector('#controls'); controls.style.transition = controls.style.opacity = ''; }")
+    bar.js("() => { document.body.style.background = ''; document.querySelector('#stage').style.background = ''; }")
     bar.frames()
 
     # --- the playhead is the Zanshin app's own time marker: as tall as it is there (23 px) over a chapter
@@ -828,6 +904,8 @@ def check_youtube_look(page):
     assert bar.js("() => bar.shadowRoot.querySelector('.groove').style.clipPath") == "", "only this look cuts the bar up"
     assert bar.js("() => getComputedStyle(bar.shadowRoot.querySelector('.outline')).display") == "none", "or outlines its pieces"
     assert bar.js("() => [getComputedStyle(bar.shadowRoot.querySelector('.bed')).display, bar.shadowRoot.querySelector('.bed').style.clipPath]") == ["none", ""], "or lays a ground under them"
+    bar.frames()
+    assert bar.js("() => [haze.strength, haze.hasAttribute('idle')]") == [0, True], "or has a haze round it"
     assert bar.js("() => bar.shadowRoot.querySelectorAll('.segments > g').length") == 1, "or sets its chapters apart"
     assert bar.js("() => bar.shadowRoot.querySelector('.segments').getAttribute('viewBox')") == "0 0 3600 1"
     bar.js("() => bar.setAttribute('variant', 'youtube')")
@@ -1100,6 +1178,21 @@ def check_page_script(page):
     onward.click(button="right")                     # 10 s into it: back to its start
     assert js("() => seeks") == [1300, 1200, 1300], js("() => seeks")
     page.mouse.move(300, 200)
+
+    # --- the haze round the bar: outside the controls, right under them, and in and out with them -----
+    round_bar = """() => { const haze = document.querySelector('zanshin-bar-haze'), own = haze.getBoundingClientRect(), box = bar.getBoundingClientRect();
+        return { parent: haze.parentElement.id, next: haze.nextElementSibling.className, stack: getComputedStyle(haze).zIndex, strength: haze.strength,
+                 above: box.top + box.height / 2 - own.top, sides: [box.left - own.left, own.right - box.right] }; }"""
+    assert js(round_bar) == {"parent": "movie_player", "next": "ytp-chrome-bottom", "stack": "59", "strength": 1, "above": 22, "sides": [12, 12]}, js(round_bar)
+    js("() => document.querySelector('#movie_player').classList.add('ytp-autohide')")
+    page.wait_for_timeout(300)
+    assert js("() => [document.querySelector('zanshin-bar-haze').strength, getComputedStyle(document.querySelector('zanshin-bar-haze')).display]") == [0, "none"]
+    js("() => document.querySelector('#movie_player').classList.remove('ytp-autohide')")
+    page.wait_for_timeout(90)
+    hazed, faded = js("() => [document.querySelector('zanshin-bar-haze').strength, Number(getComputedStyle(document.querySelector('.ytp-chrome-bottom')).opacity)]")
+    assert 0.1 < hazed < 1 and abs(hazed - faded) < 0.15, (hazed, faded)   # coming in with the controls, not after them
+    page.wait_for_timeout(400)
+    assert js(round_bar)["strength"] == 1
 
     # --- an ad gets the player's own progress bar back ---------------------
     js("() => document.querySelector('#movie_player').classList.add('ad-showing')")
