@@ -101,6 +101,13 @@ const HEAD_SHRINK = 0.25;
 // line 1 px wide down either side, as the crosshair of cs16.css has round its bars, and in that
 // colour: light between two darks shows on anything, light or dark.
 const HEAD_EDGE = '#292c21';
+// Its colour there is Zanshin's yellow taken two thirds of the way to white. As it is in the app, the
+// yellow is all but the gold of the third speaker, and a glance along the bar could not tell the
+// marker from that speaker's stretches. Of all the tints of that yellow this is the one furthest from
+// every colour a speaker can have, for usual sight and for red-green colour-blind sight alike. (Red is
+// further still for usual sight, and next to nothing for the other two. A colour taken from whatever
+// the marker lies on would come out as some other speaker's.)
+const HEAD_COLOR = '#eae6c5';
 // The bar's own ground, so that it reads the same over any picture: the grey of the track in the
 // Zanshin app, opaque. It is about three times as bright as a black picture and as the darkest
 // speaker's colour (3:1 is what WCAG asks between a graphic and what it lies on), so the bar keeps
@@ -207,8 +214,9 @@ const STYLE = `
   .edges path { fill: color-mix(in oklab, oklch(from var(--speaker) max(l, ${EDGE_FLOOR}) c h),
     color-mix(in srgb, #fff ${EDGE_WHITE}, var(--speaker))); }
   /* The playhead is Zanshin's own marker (above), about the middle of the bar; see #sizePlayhead for its height.
-     Its glow is as it is there, with a dark edge down either side inside it (see HEAD_EDGE). */
-  :host([variant="youtube"]) .playhead { box-shadow: -1px 0 ${HEAD_EDGE}, 1px 0 ${HEAD_EDGE},
+     Its glow is as it is there, with a dark edge down either side inside it (see HEAD_EDGE), and its
+     yellow is a paler one (see HEAD_COLOR). */
+  :host([variant="youtube"]) .playhead { background: ${HEAD_COLOR}; box-shadow: -1px 0 ${HEAD_EDGE}, 1px 0 ${HEAD_EDGE},
     0 0 4px rgb(255 255 255 / 0.7), 0 0 8px rgb(0 0 0 / 0.5); }
   /* The tooltip keeps its distance from the tallest the bar gets under it. */
   :host([variant="youtube"]) .tooltip { bottom: calc(100% + ${18 + (THIN_RAISED_PX - THIN_BOX_PX) / 2}px); }

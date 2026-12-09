@@ -782,11 +782,12 @@ def check_youtube_look(page):
 
     # --- the playhead is the Zanshin app's own time marker: as tall as it is there (23 px) over a chapter
     # at its tallest, and shorter with the bar under it, by a quarter at most. In the player it has a dark
-    # edge 1 px wide down either side, inside its glow, in the colour of the edges of cs16.css's crosshair.
+    # edge 1 px wide down either side, inside its glow, in the colour of the edges of cs16.css's crosshair,
+    # and its yellow is a paler one, which no speaker's colour comes near.
     marker = """() => { const head = bar.shadowRoot.querySelector('.playhead'), style = getComputedStyle(head), box = head.getBoundingClientRect();
         return { width: box.width, height: box.height, centre: [(box.left + box.right) / 2, (box.top + box.bottom) / 2],
                  colour: style.backgroundColor, shadow: style.boxShadow, radius: style.borderRadius, transform: style.transform }; }"""
-    zanshins = {"width": 2, "colour": "rgb(196, 181, 80)", "radius": "0px", "transform": "none",
+    zanshins = {"width": 2, "colour": "rgb(234, 230, 197)", "radius": "0px", "transform": "none",
                 "shadow": "rgb(41, 44, 33) -1px 0px 0px 0px, rgb(41, 44, 33) 1px 0px 0px 0px, "
                           "rgba(255, 255, 255, 0.7) 0px 0px 4px 0px, rgba(0, 0, 0, 0.5) 0px 0px 8px 0px"}
     def marker_is(height):
@@ -810,7 +811,7 @@ def check_youtube_look(page):
         across = [painted(page, centre + dx, middle + dy) for dx in (-2, -1, 0, 1)]
         edges, line = (across[0], across[3]), across[1:3]
         assert all(max(pixel) <= 80 for pixel in edges), (dy, across)                                    # dark either side,
-        assert all(abs(a - b) <= 40 for pixel in line for a, b in zip(pixel, (196, 181, 80))), (dy, across)   # the marker between
+        assert all(abs(a - b) <= 40 for pixel in line for a, b in zip(pixel, (234, 230, 197))), (dy, across)   # the marker between
     bar.js("() => { bar.currentTime = 1800; document.body.style.background = document.querySelector('#stage').style.background = ''; }")
     bar.frames()
 
