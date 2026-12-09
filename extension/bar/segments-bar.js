@@ -80,10 +80,11 @@ const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') ?? {
 // other, each a CSS transition of 0.2 s along cubic-bezier(0.05, 0, 0, 1): the
 // whole bar while the pointer is near, and the chapter under the pointer. The
 // first goes back the way it came; the second is dropped at once when the
-// pointer leaves the chapter.
+// pointer leaves the chapter. A bar without chapters is one piece, and grows
+// as a chapter does: all of it, as thick as the chapter under the pointer.
 const THIN_PX = 4 * 1.5;                 // the bar's height at rest,
 const THIN_NEAR_PX = THIN_PX * 1.25;     // with the pointer near,
-const THIN_RAISED_PX = THIN_PX * 2;      // and of the chapter under the pointer
+const THIN_RAISED_PX = THIN_PX * 2;      // and of the chapter under the pointer, or of a bar that has none
 const THIN_BOX_PX = THIN_PX + 2;         // the element's own height
 const GAP_PX = 4;                // between chapters: room of its own, as in the player's bar, not taken from them
 const ROUND_PX = THIN_NEAR_PX / 2;       // how far the bar's round ends reach in
@@ -824,10 +825,10 @@ export class SegmentsBar extends HTMLElement {
     return piece;
   }
 
-  /** The piece of the bar the pointer is over, or -1: only a bar in pieces has one. */
+  /** The piece of the bar the pointer is over, or -1. A bar without chapters is one piece, all of it. */
   #pieceUnderPointer() {
     const time = this.#hover?.time;
-    if (!this.#cuts.length || time === undefined || time < 0 || time > this.#duration) return -1;
+    if (time === undefined || time < 0 || time > this.#duration) return -1;
     return this.#pieceAt(time);
   }
 

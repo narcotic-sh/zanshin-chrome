@@ -540,7 +540,8 @@ def check_youtube_look(page):
     lane = bar.box()
     host = bar.js("() => { const r = bar.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; }")
     # Half as thick again at rest as the player's own 4 px; a quarter more with the pointer near, twice
-    # as thick in the chapter under it. At rest the bar lies 1 px inside its box, top and bottom.
+    # as thick in the chapter under it, or all along a bar without chapters. At rest the bar lies 1 px
+    # inside its box, top and bottom.
     rest, close, raised = 6, 7.5, 12
     assert host["height"] == rest + 2 and lane["height"] == raised, (host, lane)
     assert lane["left"] == host["left"] and lane["width"] == host["width"], "the recording runs from end to end"
@@ -554,15 +555,15 @@ def check_youtube_look(page):
             near(piece["height"], height, 0.011); near(piece["top"], (raised - height) / 2, 0.011)
             assert piece["round"] == round_ends, got
 
-    # --- without chapters: one bar, slim at rest and thicker with the pointer near ----------------
+    # --- without chapters: one bar, slim at rest and with the pointer near as thick as a chapter under it
     bar.leave()
     shape([(0, width, rest, 2)])
     bar.move_to(1800)
     assert bar.js("() => bar.hasAttribute('engaged')")
-    shape([(0, width, close, 2)])
+    shape([(0, width, raised, 2)])
     page.mouse.move(bar.x_of(1800), host["top"] - 9)          # the pointer counts as near from 10 px above
     bar.frames()
-    shape([(0, width, close, 2)])
+    shape([(0, width, raised, 2)])
     page.mouse.move(bar.x_of(1800), host["top"] - 12)
     bar.frames()
     shape([(0, width, rest, 2)])
@@ -1073,10 +1074,10 @@ def check_page_script(page):
     bar.leave()
     assert thickness() == 6 and not js("() => bar.hasAttribute('engaged')")
     bar.move_to(1800)
-    near(thickness(), 7.5, 0.011); assert js("() => bar.hasAttribute('engaged')")
+    near(thickness(), 12, 0.011); assert js("() => bar.hasAttribute('engaged')")   # as thick as a chapter under the pointer
     page.mouse.move(bar.x_of(1800), state["bar"][1] - 8)
     bar.frames()
-    near(thickness(), 7.5, 0.011)                    # a little above the bar still counts
+    near(thickness(), 12, 0.011)                     # a little above the bar still counts
     page.mouse.move(bar.x_of(1800), state["bar"][1] - 30)
     bar.frames()
     assert thickness() == 6
