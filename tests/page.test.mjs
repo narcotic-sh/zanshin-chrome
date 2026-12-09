@@ -24,7 +24,7 @@ const RESULT = {
     { start: 40, end: 41, speaker: 'SPEAKER_03' },
     { start: 60, end: 90, speaker: 'SPEAKER_02' },
   ],
-  speakerColors: { SPEAKER_01: '#00005a', SPEAKER_02: '#00745e', SPEAKER_03: '#f2bd3d' },
+  speakerColors: { SPEAKER_01: '#06003a', SPEAKER_02: '#017623', SPEAKER_03: '#f2bd3d' },
 };
 
 test('a record round-trips, to the millisecond', () => {
@@ -218,8 +218,17 @@ test('colour sets: the first is the diarizer\'s own, the rest are distinct and s
     seen.add(Object.values(shifted).join());
   }
   assert.equal(seen.size, COLOR_SET_COUNT);
-  // Colours this file has never seen are passed round among the speakers.
+  // The brighter green of two speakers who have a recording to themselves stands where the ladder's green does.
+  for (let set = 1; set < COLOR_SET_COUNT; set += 1) {
+    assert.deepEqual(colorsForSet({ a: '#06003a', b: '#11b63e' }, set), colorsForSet({ a: '#06003a', b: '#017623' }, set));
+  }
+  // Colours this file has never seen are passed round among the speakers,
   assert.deepEqual(colorsForSet({ a: 'red', b: 'green', c: 'blue' }, 2), { a: 'blue', b: 'red', c: 'green' });
+  // and so are all the colours of a recording that has one of them: no two speakers get the same.
+  const older = { a: '#00005a', b: '#00745e', c: '#f2bd3d', d: '#a84482' };
+  for (let set = 0; set < COLOR_SET_COUNT; set += 1) {
+    assert.deepEqual(Object.values(colorsForSet(older, set)).sort(), Object.values(older).sort());
+  }
 });
 
 test('formatDuration', () => {

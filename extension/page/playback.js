@@ -145,11 +145,14 @@ export function nextSegmentStart(segments, speaker, time) {
 
 // senko's ladder: one colour per rank, built so that neighbouring ranks differ
 // in lightness and hue. A colour set is that ladder shifted by a few places,
-// which keeps neighbours as far apart as they were.
+// which keeps neighbours as far apart as they were. These lists are a copy of
+// the ones in senko.wgsl's src/colors.ts and have to be changed with them.
 const LADDER = [
-  '#00005a', '#00745e', '#f2bd3d', '#a84482', '#00caee', '#572582',
+  '#06003a', '#017623', '#f2bd3d', '#a84482', '#00caee', '#572582',
   '#78a93a', '#642500', '#cf7ed4', '#004045', '#0099cc', '#875600',
 ];
+// The green of the second of two speakers who have a recording to themselves: the second rank's place.
+const BRIGHT_GREEN = '#11b63e';
 const EXTRA = [
   '#d26c28', '#0055a3', '#005800', '#f9ef6e', '#616ed0', '#ff896b', '#7f7e00',
   '#932037', '#500056', '#50da9b', '#009182', '#003b00', '#003f7b', '#556900',
@@ -160,20 +163,32 @@ const SHIFTS = [0, 5, 2, 7, 10, 3, 8, 1, 6, 11, 4, 9];
 
 export const COLOR_SET_COUNT = SHIFTS.length;
 
+/** The list a colour is on and its place there, or null for a colour this file does not know. */
+function placeOf(color) {
+  const key = String(color).toLowerCase();
+  if (key === BRIGHT_GREEN) return [LADDER, 1];
+  for (const list of [LADDER, EXTRA]) {
+    const at = list.indexOf(key);
+    if (at >= 0) return [list, at];
+  }
+  return null;
+}
+
 /** The diarizer's colours for set 0; the same colours shifted along the ladder otherwise. */
 export function colorsForSet(colors, set) {
   const shift = SHIFTS[((set % SHIFTS.length) + SHIFTS.length) % SHIFTS.length];
   if (!shift) return colors;
   const entries = Object.entries(colors);
-  const own = entries.map(([, color]) => color);
-  return Object.fromEntries(entries.map(([speaker, color], position) => {
-    const key = String(color).toLowerCase();
-    let at = LADDER.indexOf(key);
-    if (at >= 0) return [speaker, LADDER[(at + shift) % LADDER.length]];
-    at = EXTRA.indexOf(key);
-    if (at >= 0) return [speaker, EXTRA[(at + shift) % EXTRA.length]];
-    // A colour this file does not know: pass the recording's own colours round.
-    return [speaker, own[(position + shift) % own.length]];
+  const places = entries.map(([, color]) => placeOf(color));
+  // A recording with a colour this file does not know (one made with older colours) has its own
+  // colours passed round, all of them, so that no two speakers end up with the same one.
+  if (places.includes(null)) {
+    return Object.fromEntries(entries.map(([speaker], position) =>
+      [speaker, entries[(position + shift) % entries.length][1]]));
+  }
+  return Object.fromEntries(entries.map(([speaker], position) => {
+    const [list, at] = places[position];
+    return [speaker, list[(at + shift) % list.length]];
   }));
 }
 
