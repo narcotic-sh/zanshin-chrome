@@ -576,6 +576,15 @@ def check_youtube_look(page):
     def pieces_are(a, b, c):
         shape([(0, first, a, 1), (first + 4, second, b, 0), (second + 4, width, c, 1)])
     pieces_are(rest, rest, rest)
+    # The bar's own ground lies under every piece and reaches 1 px past the bar above, below and at
+    # its two ends, not into the gaps: the same pieces, in a box that starts 1 px up and to the left.
+    bed = bar.js(PIECES, bar.js("() => bar.shadowRoot.querySelector('.bed').style.clipPath"))
+    assert [piece["round"] for piece in bed] == [1, 0, 1], bed
+    for place, (under, piece) in enumerate(zip(bed, pieces())):
+        near(under["left"] - 1, piece["left"] - (place == 0), 0.011); near(under["right"] - 1, piece["right"] + (place == 2), 0.011)
+        near(under["top"] - 1, piece["top"] - 1, 0.011); near(under["height"], piece["height"] + 2, 0.011)
+    assert bar.js("""() => { const bed = bar.shadowRoot.querySelector('.bed'), lane = bed.parentElement.getBoundingClientRect(), box = bed.getBoundingClientRect();
+        return [lane.left - box.left, lane.top - box.top, box.right - lane.right, box.bottom - lane.bottom, bed.nextElementSibling.className]; }""") == [1, 1, 1, 1, "groove"]
     # A hairline runs just inside the edge of every piece: the segments once more, in their edge
     # colours, seen only through a stroke along the pieces' own shape, inside the groove, whose cut-out
     # takes the outer half of the stroke away.
@@ -663,13 +672,36 @@ def check_youtube_look(page):
         edge = painted(page, bar.x_of(at), middle - rest / 2)
         assert all(abs(a - b) <= 3 for a, b in zip(edge, edge_colour(colour))), (edge, edge_colour(colour))
     assert sum(edge_colour((0x43, 0x00, 0x00))) - 0x43 > 90 and sum(edge_colour((0xec, 0xee, 0x6e))) - sum((0xec, 0xee, 0x6e)) < 20
-    assert painted(page, bar.x_of(300), middle - rest / 2 - 1.5) == backdrop, "nor above a bar that is slim at rest"
-    silence = painted(page, bar.x_of(1250), middle)
-    track = [round(0.6 * 40 + 0.4 * channel) for channel in backdrop]   # the player's own track, see-through
-    assert all(abs(a - b) <= 1 for a, b in zip(silence, track)), (silence, track)
+    # The bar's own ground: the Zanshin app's track grey, opaque, where nobody speaks and in a rim
+    # 1 px wide above and below every piece, and nothing beyond that.
+    track = [0x59, 0x59, 0x59]
+    assert painted(page, bar.x_of(300), middle - rest / 2 - 1) == track, "the rim above a speaker's stretch"
+    assert painted(page, bar.x_of(300), middle + rest / 2) == track, "and below it"
+    assert painted(page, bar.x_of(300), middle - rest / 2 - 2) == backdrop, "nor above the rim of a bar that is slim at rest"
+    assert painted(page, bar.x_of(300), middle + rest / 2 + 1) == backdrop
+    assert painted(page, bar.x_of(1250), middle) == track, "where nobody speaks"
     quiet = painted(page, bar.x_of(1250), middle - rest / 2)
     assert all(abs(a - (0.88 * b + 0.12 * 255)) <= 2 for a, b in zip(quiet, track)), (quiet, track)
-    assert bar.js("() => getComputedStyle(bar.shadowRoot.querySelector('.groove')).backgroundColor") == "rgba(40, 40, 40, 0.6)"
+    assert bar.js("""() => [getComputedStyle(bar.shadowRoot.querySelector('.bed')).backgroundColor,
+        getComputedStyle(bar.shadowRoot.querySelector('.groove')).backgroundColor]""") == ["rgb(89, 89, 89)", "rgba(0, 0, 0, 0)"]
+    # So the bar is painted the same whatever picture it lies on: on a black one and on a white one
+    # the rim, a speaker's stretch, the hairline and the track are the very same pixels.
+    def on(colour):
+        bar.js("c => { document.querySelector('#stage').style.background = c; }", colour)
+        bar.frames()
+        return [painted(page, bar.x_of(at), middle + dy) for at in (300, 1250, 2700)
+                for dy in (-rest / 2 - 1, -rest / 2, 0, rest / 2)]
+    dark, light = on("#000"), on("#fff")
+    assert dark == light and dark[0] == track, (dark, light)
+    assert painted(page, bar.x_of(300), middle - rest / 2 - 2) == [0xff, 0xff, 0xff]
+    # It is three times as bright as a black picture and as the darkest of speakers: 3:1 is what WCAG
+    # asks between a graphic and what it lies on.
+    luminance = lambda rgb: sum(w * (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+                                for w, c in zip((0.2126, 0.7152, 0.0722), (v / 255 for v in rgb)))
+    ratio = lambda a, b: (max(luminance(a), luminance(b)) + 0.05) / (min(luminance(a), luminance(b)) + 0.05)
+    assert ratio(track, (0, 0, 0)) > 2.99 and ratio(track, (0x06, 0x00, 0x3a)) > 2.8, (ratio(track, (0, 0, 0)), ratio(track, (0x06, 0x00, 0x3a)))
+    bar.js("() => { document.querySelector('#stage').style.background = ''; }")
+    bar.frames()
 
     # --- the playhead is the Zanshin app's own time marker: as tall as it is there (23 px) over a chapter
     # at its tallest, and shorter with the bar under it, by a quarter at most
@@ -794,6 +826,7 @@ def check_youtube_look(page):
     bar.js("() => bar.setAttribute('variant', 'metal')")
     assert bar.js("() => bar.shadowRoot.querySelector('.groove').style.clipPath") == "", "only this look cuts the bar up"
     assert bar.js("() => getComputedStyle(bar.shadowRoot.querySelector('.outline')).display") == "none", "or outlines its pieces"
+    assert bar.js("() => [getComputedStyle(bar.shadowRoot.querySelector('.bed')).display, bar.shadowRoot.querySelector('.bed').style.clipPath]") == ["none", ""], "or lays a ground under them"
     assert bar.js("() => bar.shadowRoot.querySelectorAll('.segments > g').length") == 1, "or sets its chapters apart"
     assert bar.js("() => bar.shadowRoot.querySelector('.segments').getAttribute('viewBox')") == "0 0 3600 1"
     bar.js("() => bar.setAttribute('variant', 'youtube')")

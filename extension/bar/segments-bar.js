@@ -95,7 +95,13 @@ const GROW_EASE = bezier(0.05, 0, 0, 1);   // along this curve
 // at its tallest and shorter with the bar under it, down to this share less.
 const HEAD_PX = 23;
 const HEAD_SHRINK = 0.25;
-const TRACK_COLOR = 'rgb(40 40 40 / 0.6)';   // the player's own track, where nobody speaks
+// The bar's own ground, so that it reads the same over any picture: the grey of the track in the
+// Zanshin app, opaque. It is about three times as bright as a black picture and as the darkest
+// speaker's colour (3:1 is what WCAG asks between a graphic and what it lies on), so the bar keeps
+// its outline on a dark picture and a dark speaker shows in it. It lies under every piece, where it
+// shows when nobody speaks, and reaches BED_PX past the bar above, below and at its ends.
+const TRACK_COLOR = '#595959';
+const BED_PX = 1;
 // A hairline round each piece, for dark speakers on a dark picture: every speaker's stretch of it
 // is half-way between their colour made at least EDGE_FLOOR light (in OKLCH) and their colour with
 // EDGE_WHITE of white in it, so a dark speaker gets a lighter edge of their own and a light one next to none.
@@ -126,7 +132,7 @@ const STYLE = `
     background: #595959; border: 1px solid; border-color: #292c21 #8c9284 #8c9284 #292c21; }
   .lane, .groove { position: absolute; inset: 0; pointer-events: none; }
   .fill { position: absolute; inset: 0; pointer-events: none; }
-  .rail, .more, .cuts, .outline { display: none; }
+  .rail, .more, .cuts, .outline, .bed { display: none; }
   svg { position: absolute; display: block; pointer-events: none; }
   .segments { inset: 0; width: 100%; height: 100%; }
   .segments path, .edges path { transition: opacity 0.2s ease-in-out; }
@@ -182,7 +188,9 @@ const STYLE = `
   :host([variant="youtube"]) .track { inset: -${REACH_UP_PX}px 0 -${REACH_DOWN_PX}px; }
   /* The lane is as tall as a chapter gets; what shows of it is cut out piece by piece (see #cutOut). */
   :host([variant="youtube"]) .lane { inset: ${REACH_UP_PX - (THIN_RAISED_PX - THIN_BOX_PX) / 2}px 0 auto; height: ${THIN_RAISED_PX}px; }
-  :host([variant="youtube"]) .groove { background: ${TRACK_COLOR}; }
+  /* The bed is the bar's ground: the pieces' own shape, a little larger (see #cutOut). */
+  :host([variant="youtube"]) .bed { display: block; position: absolute; inset: -${BED_PX}px; pointer-events: none;
+    background: ${TRACK_COLOR}; }
   /* A hairline just inside the edge of every piece. The segments are drawn a second time in their
      edge colours and shown only through a stroke along the pieces' edges, whose outer half the
      groove's own cut-out takes away. One device pixel where there are two to a pixel. */
@@ -281,6 +289,7 @@ export class SegmentsBar extends HTMLElement {
   #track = el('div', 'track');
   #rail = el('div', 'rail');
   #lane = el('div', 'lane');
+  #bed = el('div', 'bed');
   #groove = el('div', 'groove');
   #fill = el('div', 'fill');
   #before = el('div', 'more before');
@@ -330,7 +339,7 @@ export class SegmentsBar extends HTMLElement {
     edged.append(svg('rect', { class: 'quiet', width: '100%', height: '100%' }), this.#edges);
     this.#outline.append(edge, edged);
     this.#groove.append(this.#fill, this.#before, this.#after, this.#outline);
-    this.#lane.append(this.#groove, this.#cutBox, this.#playhead);
+    this.#lane.append(this.#bed, this.#groove, this.#cutBox, this.#playhead);
     this.#track.append(this.#rail, this.#lane);
     this.#frame.append(this.#frameTime);
     this.#caption.append(this.#dot, this.#plainTime, this.#label);
@@ -355,6 +364,7 @@ export class SegmentsBar extends HTMLElement {
     // The looks differ in where things sit, and only one of them cuts the bar into pieces.
     if (this.#look !== 'youtube') {
       this.#groove.style.clipPath = '';
+      this.#bed.style.clipPath = '';
       this.#playhead.style.height = '';
       this.#playhead.style.top = '';
       this.#headSize = 0;
@@ -778,20 +788,27 @@ export class SegmentsBar extends HTMLElement {
       if (right > left) pieces.push({ index, left, right });
     }
     const middle = THIN_RAISED_PX / 2;
-    const path = pieces.map(({ index, left, right }, place) => {
-      const half = this.#heightOf(index) / 2;
+    // A piece's outline, `grow` larger above, below and round the bar's ends (the gaps between
+    // chapters stay as wide as they are), and moved `shift` down and along.
+    const shape = (grow, shift) => pieces.map(({ index, left, right }, place) => {
+      const half = this.#heightOf(index) / 2 + grow;
       const reach = Math.min(ROUND_PX, (right - left) / 2);
-      const from = pixels(left + (place === 0 ? reach : 0));
-      const to = pixels(right - (place === pieces.length - 1 ? reach : 0));
-      const top = pixels(middle - half);
-      const bottom = pixels(middle + half);
+      const first = place === 0;
+      const last = place === pieces.length - 1;
+      const from = pixels(left + (first ? reach : 0) + shift);
+      const to = pixels(right - (last ? reach : 0) + shift);
+      const top = pixels(middle - half + shift);
+      const bottom = pixels(middle + half + shift);
       // Half an ellipse closes a round end: out to the bar's end and back.
-      const round = (x, y) => `A${pixels(reach)} ${pixels(half)} 0 0 1 ${x} ${y}`;
-      return `M${from} ${top}H${to}${place === pieces.length - 1 ? round(to, bottom) : `V${bottom}`}` +
-        `H${from}${place === 0 ? round(from, top) : ''}Z`;
-    }).join('');
-    this.#groove.style.clipPath = `path("${path || 'M0 0'}")`;
-    this.#outlinePath.setAttribute('d', path || 'M0 0');
+      const round = (x, y) => `A${pixels(reach + grow)} ${pixels(half)} 0 0 1 ${x} ${y}`;
+      return `M${from} ${top}H${to}${last ? round(to, bottom) : `V${bottom}`}` +
+        `H${from}${first ? round(from, top) : ''}Z`;
+    }).join('') || 'M0 0';
+    const path = shape(0, 0);
+    this.#groove.style.clipPath = `path("${path}")`;
+    this.#outlinePath.setAttribute('d', path);
+    // The bed's own box starts BED_PX up and to the left of the lane's.
+    this.#bed.style.clipPath = `path("${shape(BED_PX, BED_PX)}")`;
   }
 
   /** How tall a piece of the bar is just now: one scale on top of the other, as in the player's bar. */
